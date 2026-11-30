@@ -130,6 +130,8 @@ let measurementCount = 0;
 let corruptAfterWrite = false;
 let slowReadAfterMeasure = false;
 let snapshotConflict = false;
+// Saved dock (map_info + yaml) offset from the channel's first point, within the 2 cm consistency.
+let dockShift = 0;
 let requestCount = 0;
 let motionProtocol: string;
 let armResult: number;
@@ -137,8 +139,8 @@ let moveResult: number;
 function snapshot() {
   return { result: 0, snapshot_consistent: true, x3_csv_files: {}, map_files_b64: {}, map_files_text: {}, csv_files: {
     'map0tocharge_unicom.csv': '0.13,-0.52\n0.2,-0.4\n',
-    'map_info.json': JSON.stringify({ charging_pose: { ...anchor, orientation: DOCK_YAW } }),
-  }, charging_station_yaml: `charging_pose: [${snapshotConflict ? 2 : anchor.x}, ${anchor.y}, ${DOCK_YAW}]`, pos_json: JSON.stringify({ utm_origin: loadedOrigin }) };
+    'map_info.json': JSON.stringify({ charging_pose: { x: anchor.x + dockShift, y: anchor.y, orientation: DOCK_YAW } }),
+  }, charging_station_yaml: `charging_pose: [${snapshotConflict ? 2 : anchor.x + dockShift}, ${anchor.y}, ${DOCK_YAW}]`, pos_json: JSON.stringify({ utm_origin: loadedOrigin }) };
 }
 let lastFeed: Record<string, unknown> = {};
 function feed(fields: Record<string, unknown> = {}) { lastFeed = fields; for (let i = 7; i >= 0; i--) ingestPositionTelemetry(SN, { ...data, rtk_sample_id: String(Date.now() - i * 100), ...fields }, Date.now() - i * 100); }
@@ -167,7 +169,7 @@ beforeEach(() => {
     return {};
   });
   vi.mocked(settleDockMotion).mockImplementation(async (_sn, docked, check) => { check(); return { x: anchor.x, y: anchor.y - (docked ? 0 : .6), sampledAt: Date.now(), sampleCount: 8, spreadM: 0 }; });
-  snapshotConflict = false; requestCount = 0; loadedOrigin = { x: 620859.4, y: 5776239.5, z: 0, utm_zone: 31 };
+  snapshotConflict = false; dockShift = 0; requestCount = 0; loadedOrigin = { x: 620859.4, y: 5776239.5, z: 0, utm_zone: 31 };
   motionProtocol = 'dock-measurement-motion-v4'; armResult = 0; moveResult = 0;
   runtimeOverride = {}; rejectWrite = false; measurementCount = 0; corruptAfterWrite = false; slowReadAfterMeasure = false;
   leftFrom = LEFT_FROM; measureDelay = 6000;
@@ -197,12 +199,12 @@ beforeEach(() => {
     }
     if (command === 'reanchor_pos') {
       requestCount++;
-      expect(params.anchor_x).toBe(anchor.x); expect(params.anchor_y).toBe(anchor.y);
+      expect(params.anchor_x).toBe(anchor.x + dockShift); expect(params.anchor_y).toBe(anchor.y);
       expect(params.protocol).toBe('base-link-reanchor-v1');
       expect(params).not.toHaveProperty('lat');
       if (!rejectWrite) loadedOrigin = params.utm_origin;
       // The firmware reply carries x, y and utm_zone only (extended_commands.py reanchor_pos_respond).
-      result = { result: rejectWrite ? 1 : 0, protocol: 'base-link-reanchor-v1', anchor, utm_origin: { x: loadedOrigin.x, y: loadedOrigin.y, utm_zone: loadedOrigin.utm_zone } };
+      result = { result: rejectWrite ? 1 : 0, protocol: 'base-link-reanchor-v1', anchor: { x: params.anchor_x, y: params.anchor_y }, utm_origin: { x: loadedOrigin.x, y: loadedOrigin.y, utm_zone: loadedOrigin.utm_zone } };
     }
     if (command === 'measure_runtime_frame') {
       measurementCount++;
@@ -310,6 +312,11 @@ it('refuses conflicting native anchors before departure', async () => {
   await start(); await tick(1000);
   expect((await status()).phase).toBe('error');
   expect(guardedDockMove).not.toHaveBeenCalled(); expect(requestCount).toBe(0);
+});
+it('re-anchors on the saved dock when the channel starts 1.5 cm from it', async () => {
+  vi.useFakeTimers(); feed({ map_position_orientation: 1.606 }); dockShift = 0.015;
+  await start(); await tick(16_000);
+  expect((await status()).phase).toBe('done'); expect(requestCount).toBe(1);
 });
 it('initializes heading first, writes once, then repeats the dock cycle and fresh measurement', async () => {
   vi.useFakeTimers(); feed({ map_position_orientation: 1.606 });
