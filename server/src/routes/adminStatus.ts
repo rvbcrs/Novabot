@@ -35,7 +35,10 @@ import { classifyBundle, type ClassifyResult } from '../services/bundleClassifie
 import { importAuditRepo } from '../db/repositories/importAudit.js';
 import {
   getMowerFileCapability,
+  isOpenNovaMower,
   MOWER_FILE_WRITE_UNSUPPORTED_CODE,
+  UNSUPPORTED_FIRMWARE_MSG_KEY,
+  UNSUPPORTED_FIRMWARE_REASON,
 } from '../services/mowerFileCapability.js';
 import { reqT, translator, type Translate } from '../services/serverText.js';
 import {
@@ -1375,6 +1378,13 @@ adminStatusRouter.get('/maps/:sn/mask-overlay', async (req: AuthRequest, res: Re
   }
   if (!isDeviceOnline(sn)) {
     res.status(409).json({ ok: false, error: T`maaier offline: het masker wordt live van de maaier gelezen` });
+    return;
+  }
+  // read_map_files is an extended command: stock firmware never answers, and
+  // the reader got a bare 'consistent_mower_snapshot_unavailable' (FB, Nov 2026).
+  if (!isOpenNovaMower(sn, deviceCache.get(sn))) {
+    res.status(409).json({ ok: false, reason: UNSUPPORTED_FIRMWARE_REASON, msgKey: UNSUPPORTED_FIRMWARE_MSG_KEY,
+      error: T`het masker vereist OpenNova custom firmware: stock firmware geeft zijn kaartbestanden niet vrij` });
     return;
   }
   const pgmName = layer === 'whole' ? 'map.pgm' : `${layer}.pgm`;
