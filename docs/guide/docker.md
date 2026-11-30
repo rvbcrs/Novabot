@@ -103,10 +103,19 @@ System Settings → Network on a Mac).
 ```
 
 !!! note "Port 80 or 443 already in use?"
-    Change only the left-hand number, for example `"8080:80"`. Keep `PORT: 80`
-    as it is; that is the port *inside* the container. The mDNS helper is not
-    affected: it uses no ports but `5353/udp`, and shares that with avahi if
-    your host runs it.
+    **443** is only for the official Novabot app. With the OpenNova app you can
+    move it: change only the left-hand number, for example `"8443:443"`.
+
+    **80** and **1883** must stay free on `TARGET_IP`. The mower and charger
+    connect to those ports, and stock firmware cannot be pointed at another
+    HTTP port: on 8080 it cannot upload maps or check for updates. Custom
+    firmware also looks for the server on 8080. If something else on
+    the machine holds port 80 (a NAS web interface often does), run OpenNova
+    on a separate box such as a Raspberry Pi.
+
+    Keep `PORT: 80` as it is; that is the port *inside* the container. The
+    mDNS helper is not affected: it uses no ports but `5353/udp`, and shares
+    that with avahi if your host runs it.
 
 This is the same file as [`docker-compose.yml`](https://github.com/rvbcrs/Novabot/blob/master/docker-compose.yml)
 in the repository. The optional parts (Home Assistant, push notifications) are
