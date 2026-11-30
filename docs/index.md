@@ -17,7 +17,7 @@ actually work.
 ## Using OpenNova
 
 - **[Admin Panel](user-guide/admin-panel.md)**: devices, maps, firmware, diagnostics
-- **[OpenNova App](user-guide/opennova-app.md)**: the mobile app that needs no DNS tricks
+- **[OpenNova App](user-guide/opennova-app.md)**: the community replacement for the official app
 - **[Stock vs. Custom Firmware](user-guide/stock-vs-custom-firmware.md)**: what custom firmware adds, and what it costs
 - **[Troubleshooting](user-guide/troubleshooting.md)**: start with *Why is it not coming online?* in the admin panel
 
@@ -27,7 +27,7 @@ actually work.
 |---|---|---|
 | OpenNova server | Yes | Always. Docker on Linux is the place for it. |
 | DNS redirect of `*.lfibot.com` | Yes, to start | Stock firmware and the official app look for the Novabot cloud by name; the redirect makes that name your server. The standard compose brings its own DNS server; point your router at it. |
-| BLE provisioning | No | The Bluetooth setup every Novabot went through with the official app, on stock firmware. The OpenNova app does the same and fills in your server's address instead of the cloud's, so a device set up this way needs no DNS. You need it when the Wi-Fi changes ([Reconnect to Wi-Fi](user-guide/reconnect-wifi.md)); otherwise DNS is enough. |
+| BLE provisioning | No | The Bluetooth setup every Novabot went through with the official app, on stock firmware. The OpenNova app does the same and fills in your server's address instead of the cloud's. A mower on stock firmware only accepts the `lfibot.com` names, so it still needs the DNS redirect. You need it when the Wi-Fi changes ([Reconnect to Wi-Fi](user-guide/reconnect-wifi.md)); otherwise DNS is enough. |
 | Custom mower firmware | No | Adds discovery by name, SSH, camera stream, and the map editing the dashboard builds on. |
 
 ## How it works

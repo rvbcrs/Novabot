@@ -1,6 +1,6 @@
 # OpenNova App
 
-The OpenNova app is the community-built replacement for the stock Novabot app. It connects to your OpenNova server (not the LFI cloud) and gives you everything the original app does — pairing, mapping, mowing, schedules, history — plus what the stock app does not: it points your devices straight at your server over Bluetooth, so you need no DNS tricks; map editing on the phone; a multi-mower picker; joystick and camera; rain pause; push notifications.
+The OpenNova app is the community-built replacement for the stock Novabot app. It connects to your OpenNova server (not the LFI cloud) and gives you everything the original app does — pairing, mapping, mowing, schedules, history — plus what the stock app does not: map editing on the phone; a multi-mower picker; joystick and camera; rain pause; push notifications.
 
 Where a feature needs custom firmware on the mower, the app says so with *Requires OpenNova custom firmware* instead of sending a command the mower would ignore. The split is on [Stock vs. Custom Firmware](stock-vs-custom-firmware.md).
 
@@ -28,9 +28,15 @@ If you only have one mower, the picker shows that mower's name as a static title
 
 ## Provisioning: pointing a device at your server
 
-Settings → **Provision Devices**. This is what makes DNS rewrites unnecessary
-with this app: over Bluetooth it writes your server's address into the
-charger and the mower, the same way the factory app wrote the cloud's.
+Settings → **Provision Devices**. Over Bluetooth it writes your Wi-Fi and your
+server's address into the charger and the mower, the same way the factory app
+wrote the cloud's.
+
+A mower on stock firmware still needs the [DNS redirect](../guide/dns-setup.md):
+its firmware only accepts the `lfibot.com` names, so it ignores a plain IP
+address. Custom firmware accepts your server's address and finds the server by
+itself. Custom firmware is installed through your server, so the first time
+you need the redirect anyway.
 
 1. **Scan** for nearby devices. The charger and the mower advertise over BLE
    when powered on; stand next to them.
