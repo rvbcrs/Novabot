@@ -54,8 +54,9 @@ export function sunTimes(year: number, month: number, day: number, lat: number, 
   };
 }
 
-/** Largest offset (minutes, either way) a schedule may keep from the sun event:
- *  keeps the start on the same calendar day for every sunrise and sunset. */
+/** Largest offset (minutes, either way) a schedule may keep from the sun event.
+ *  An offset can carry the start over midnight (late summer sunset, high
+ *  latitude); scheduleRunner.sunStart looks at the neighbouring days for that. */
 export const MAX_SUN_OFFSET_MIN = 180;
 
 export function isSunEvent(v: unknown): v is SunEvent {

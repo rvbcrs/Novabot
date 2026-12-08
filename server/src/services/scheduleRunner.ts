@@ -366,12 +366,6 @@ function wallTime(row: ScheduleRow, at: Date): string {
 }
 
 /**
- * Start of a sun-anchored schedule on the calendar day `wc` (sunrise/sunset at
- * the charging station plus start_offset_min), or null when the schedule is not
- * sun-anchored, the station has no GPS position yet, or the sun does not rise or
- * set that day. Patrols keep their own clock window and never use the sun.
- */
-/**
  * Where to compute sunrise/sunset for a mower: the charger's GPS when it is
  * known, else the mower's last reported fix. The charger GPS is only captured
  * once the dashboard sees the mower docked; until then the mower's own fix
@@ -389,6 +383,18 @@ function sunPosition(mowerSn: string): { lat: number; lng: number } | null {
   return { lat, lng };
 }
 
+/**
+ * Start of a sun-anchored schedule on the calendar day `wc` (in the schedule's
+ * zone): sunrise/sunset at the charging station plus start_offset_min. Null when
+ * the schedule is not sun-anchored, there is no GPS position yet, or no sun
+ * event lands on that day (polar day or night); the caller then falls back to
+ * start_time. Patrols keep their own clock window and never use the sun.
+ *
+ * The event of the day before or after can land on `wc` too (a sunrise east of
+ * UTC that falls on the previous UTC day, or +180 min after a late sunset that
+ * crosses midnight), so three days are tried and the one whose start falls on
+ * `wc` in the schedule's zone wins.
+ */
 function sunStart(
   row: ScheduleRow,
   wc: { year: number; month: number; day: number },
@@ -397,9 +403,15 @@ function sunStart(
   if (row.kind === 'patrol' || !isSunEvent(row.start_anchor)) return null;
   const pos = gps === undefined ? sunPosition(row.mower_sn) : gps;
   if (!pos) return null;
-  const event = sunTimes(wc.year, wc.month, wc.day, pos.lat, pos.lng)[row.start_anchor];
-  if (event === null) return null;
-  return new Date(event + (row.start_offset_min ?? 0) * 60_000);
+  for (const delta of [0, -1, 1]) {
+    const d = new Date(Date.UTC(wc.year, wc.month - 1, wc.day + delta));
+    const event = sunTimes(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), pos.lat, pos.lng)[row.start_anchor];
+    if (event === null) continue;
+    const start = new Date(event + (row.start_offset_min ?? 0) * 60_000);
+    const on = wallClock(start, row.timezone ?? null);
+    if (on.year === wc.year && on.month === wc.month && on.day === wc.day) return start;
+  }
+  return null;
 }
 
 /**

@@ -115,3 +115,45 @@ describe('getScheduleOccurrence with a sun anchor', () => {
     }
   });
 });
+
+// Review fixes for the sun anchor: the day a sun start belongs to.
+describe('sun start on the right calendar day', () => {
+  const OSLO = { lat: 59.91, lng: 10.75 };
+  const at = (iso: string) => new Date(iso);
+
+  it('an offset that carries the start over midnight still starts on that day (Oslo, late June)', () => {
+    // Sunset ~22:43 local; +180 min = 01:43 the next morning, which is the start of the day after.
+    const r = row({ start_anchor: 'sunset', start_offset_min: 180, timezone: 'Europe/Oslo' });
+    // 2026-06-22 01:43 local belongs to 22 June: found from the 21st's sunset.
+    const t = getScheduleOccurrence(r, at('2026-06-22T08:00:00Z'), OSLO)!;
+    expect(t).not.toBeNull();
+    expect(t.toISOString().slice(0, 13)).toBe('2026-06-21T23');   // 01:43 CEST = 23:43Z on the 21st
+  });
+
+  it('a sunrise on the previous UTC day is still today\'s start (Auckland, server in UTC)', () => {
+    const AUCKLAND = { lat: -36.85, lng: 174.76 };
+    const r = row({ start_anchor: 'sunrise', timezone: 'Pacific/Auckland' });
+    const t = getScheduleOccurrence(r, at('2026-12-08T10:00:00Z'), AUCKLAND)!;   // 23:00 on the 8th in Auckland
+    expect(t).not.toBeNull();
+    // Sunrise ~05:55 NZDT on the 8th = 16:55Z on the 7th.
+    expect(t.toISOString().slice(0, 10)).toBe('2026-12-07');
+  });
+
+  it('spring and autumn DST in Amsterdam: sunset stays on the local day', () => {
+    const AMS = { lat: 52.37, lng: 4.9 };
+    const r = row({ start_anchor: 'sunset', timezone: 'Europe/Amsterdam' });
+    for (const day of ['2026-03-29T12:00:00Z', '2026-10-25T12:00:00Z']) {
+      const t = getScheduleOccurrence(r, at(day), AMS)!;
+      expect(t).not.toBeNull();
+      expect(t.toISOString().slice(0, 10)).toBe(day.slice(0, 10));
+    }
+  });
+
+  it('midnight sun falls back to the start_time (Tromso, June)', () => {
+    const TROMSO = { lat: 69.65, lng: 18.96 };
+    const r = row({ start_anchor: 'sunset', start_time: '21:30', timezone: 'Europe/Oslo' });
+    const t = getScheduleOccurrence(r, at('2026-06-21T12:00:00Z'), TROMSO)!;
+    expect(effectiveStartTime(r, at('2026-06-21T12:00:00Z'), TROMSO)).toBe('21:30');
+    expect(t).not.toBeNull();
+  });
+});
