@@ -614,6 +614,15 @@ readings (`frames`). It raises the `patrol_detection` notification (see
 [Notifications & Push](../guide/notifications.md)), at most once per class per run per
 2 minutes. A checkpoint that could not be stored answers 500; the alert is still raised.
 
+The server also checks every photo itself (yolov8n, `server/models/yolov8n.onnx`, run in a
+worker thread after the upload has been answered). The mower only counts points that
+its camera labels, which misses anyone a few metres away. A person or animal the model
+sees at a confidence of 0.4 or more is stored on the checkpoint (`yolo`), counts as seen
+in `/patrol/:sn/runs`, and raises the same `patrol_detection` notification through the
+same throttling (`points` is then the confidence in percent). A photo that cannot be
+checked (model missing, worker failed, 30 s timeout) keeps the mower's verdict. The
+model is exported from the official Ultralytics `yolov8n.pt` (AGPL-3.0).
+
 ---
 
 ### Patrol settings and status

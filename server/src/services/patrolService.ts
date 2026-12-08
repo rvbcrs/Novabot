@@ -23,6 +23,7 @@ import { customBuildNumber } from './firmwareAdvisory.js';
 import { mowerSwVersion } from './mowingArea.js';
 import { freshPositionState } from './positionTelemetry.js';
 import { buildPatrolZones } from './patrolRoute.js';
+import type { YoloResult } from './patrolDetect.js';
 import {
   isOlderPatrolRun, isAfterPatrolEnd, markPatrolDocking, PATROL_END_PHASES, PATROL_RUN_TTL_MS, EXT_COMMANDS_KEY,
   _resetPatrolDocking,
@@ -318,6 +319,17 @@ export function alertKinds(f: { person: number; animal: number; frames: number }
   return (['person', 'animal'] as const).filter(k => f[k] >= minPoints);
 }
 
+/**
+ * What a checkpoint saw, from the mower's points and the server's photo check.
+ * null = no data from either (fewer than two perception frames, photo not checked).
+ */
+export function seenKinds(f: { person: number; animal: number; frames: number; yolo?: YoloResult }, minPoints: number): Array<'person' | 'animal'> | null {
+  const mower = alertKinds(f, minPoints);
+  if (mower === null && !f.yolo) return null;
+  const photo = yoloKinds(f.yolo);
+  return (['person', 'animal'] as const).filter(k => mower?.includes(k) || photo.includes(k));
+}
+
 export const PATROL_ALERT_GAP_MS = 120_000;
 /** With alert repeat `night`: a kind at a checkpoint pushes once in this long (a night). */
 export const PATROL_NIGHT_MS = 12 * 3_600_000;
@@ -329,13 +341,14 @@ const lastAlert = new Map<string, number>();
 const lastAtCheckpoint = new Map<string, number>();
 
 /**
- * A checkpoint report: an alert per class, at most once per class per run per
- * gap; with alert repeat `night` also at most once per class per checkpoint per
- * night (a statue or a cat that stays put pushes once, not every round).
+ * Pushes the alerts for `kinds` at a checkpoint: at most once per class per run
+ * per gap; with alert repeat `night` also at most once per class per checkpoint
+ * per night (a statue or a cat that stays put pushes once, not every round).
+ * `points` is what the notification quotes per kind.
  */
-export function onPatrolFrame(sn: string, f: PatrolFrameReport, now = Date.now()): Array<'person' | 'animal'> {
+function raiseAlerts(sn: string, f: { run: string; seq: number; image: boolean }, kinds: Array<'person' | 'animal'>,
+  points: Record<'person' | 'animal', number>, now: number): Array<'person' | 'animal'> {
   const settings = readPatrolSettings(sn);
-  const kinds = alertKinds(f, settings.minPoints) ?? [];
   for (const [key, at] of lastAlert) if (now - at >= PATROL_ALERT_GAP_MS) lastAlert.delete(key);
   const out: Array<'person' | 'animal'> = [];
   for (const kind of kinds) {
@@ -346,9 +359,32 @@ export function onPatrolFrame(sn: string, f: PatrolFrameReport, now = Date.now()
     lastAlert.set(key, now);
     lastAtCheckpoint.set(spot, now);
     out.push(kind);
-    dispatchPatrolDetectionEvent(sn, { run: f.run, seq: f.seq, kind, points: f[kind], image: f.image });
+    dispatchPatrolDetectionEvent(sn, { run: f.run, seq: f.seq, kind, points: points[kind], image: f.image });
   }
   return out;
+}
+
+/** A checkpoint report from the mower: an alert per class that reached the minimum points. */
+export function onPatrolFrame(sn: string, f: PatrolFrameReport, now = Date.now()): Array<'person' | 'animal'> {
+  const kinds = alertKinds(f, readPatrolSettings(sn).minPoints) ?? [];
+  return raiseAlerts(sn, f, kinds, f, now);
+}
+
+/**
+ * What the server's own check of a checkpoint photo found (patrolDetector.ts),
+ * through the same throttling as the mower's alerts, so a kind the mower
+ * already reported at this checkpoint does not push twice. Returns the kinds
+ * the check saw, whether or not they pushed.
+ */
+export function onPatrolPhotoChecked(sn: string, f: PatrolFrameReport, yolo: YoloResult, now = Date.now()): Array<'person' | 'animal'> {
+  const seen = yoloKinds(yolo);
+  raiseAlerts(sn, f, seen, { person: Math.round(yolo.person * 100), animal: Math.round(yolo.animal * 100) }, now);
+  return seen;
+}
+
+/** The kinds a photo check found: the model already applied its confidence threshold. */
+export function yoloKinds(y: YoloResult | undefined): Array<'person' | 'animal'> {
+  return y ? (['person', 'animal'] as const).filter(k => y[k] > 0) : [];
 }
 
 /** Tests only. `keepRuns`: a server restart, what is on disk stays. */

@@ -89,7 +89,7 @@ import { applyMapsToMower as autoPushMapsInBackground, getMapApplySnapshot } fro
 import { selectParaRepush } from '../mqtt/paraRepush.js';
 import { deriveMowerActivity } from '../mqtt/mowerActivity.js';
 import { MOW_PARA_SETTLE_MS, edgeObstacleLevel, mowPerceptionLevel, startEdgeCuts } from '../services/mowingService.js';
-import { startPatrol, stopPatrol, readPatrolSettings, alertKinds } from '../services/patrolService.js';
+import { startPatrol, stopPatrol, readPatrolSettings, seenKinds } from '../services/patrolService.js';
 import { planPatrol } from '../services/patrolPlan.js';
 import { withPatrolOutcome } from '../services/patrolRuns.js';
 import { patrolRunsRepo } from '../db/repositories/patrolRuns.js';
@@ -4674,7 +4674,7 @@ dashboardRouter.get('/patrol/:sn/runs', (req: Request, res: Response) => {
   const min = readPatrolSettings(sn).minPoints;
   const runs = withPatrolOutcome(listPatrolRuns(sn), patrolRunsRepo.get(sn)).map(r => ({
     ...r,
-    frames: r.frames.map(f => ({ ...f, seen: alertKinds(f, min) })),
+    frames: r.frames.map(f => ({ ...f, seen: seenKinds(f, min) })),
   }));
   res.json({ ok: true, runs });
 });
