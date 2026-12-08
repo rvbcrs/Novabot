@@ -18,7 +18,7 @@ vi.mock('../../notifications/eventDetector.js', () => ({
 }));
 
 import {
-  startPatrol, stopPatrol, onPatrolStatus, onPatrolFrame, onPatrolRefused, readPatrolSettings, alertKinds, _resetPatrolState,
+  startPatrol, stopPatrol, onPatrolStatus, onPatrolFrame, onPatrolPhotoChecked, onPatrolRefused, readPatrolSettings, alertKinds, seenKinds, yoloKinds, _resetPatrolState,
   isActivePatrolRun, PATROL_ALERT_GAP_MS, PATROL_NIGHT_MS, PATROL_HOME_DELAY_MS, PATROL_RUN_TTL_MS,
 } from '../../services/patrolService.js';
 import { publishExtendedCommand } from '../../mqtt/extendedCommands.js';
@@ -161,7 +161,7 @@ describe('patrol service', () => {
     deviceSettingsRepo.upsert(SN, 'patrol_photo_topic', '/etc/passwd');
     deviceSettingsRepo.upsert(SN, 'patrol_zones', '["map1","x;y"]');
     const s = readPatrolSettings(SN);
-    expect(s.spacingM).toBe(15);
+    expect(s.spacingM).toBe(30);
     expect(s.photoTopic).toBe('front');
     expect(s.zones).toEqual(['map1']);
     expect(s.minPoints).toBe(40);
@@ -390,6 +390,27 @@ describe('patrol service', () => {
     expect(onPatrolFrame(SN, { ...f, run: '2' }, PATROL_ALERT_GAP_MS + 2)).toEqual(['person']);
     expect(dispatchPatrolDetectionEvent).toHaveBeenCalledTimes(3);
     expect(dispatchPatrolDetectionEvent).toHaveBeenCalledWith(SN, { run: '1', seq: 1, kind: 'person', points: 60, image: true });
+  });
+
+  // GH #165: the mower missed someone 3 m away, the photo check sees them.
+  it('the photo check pushes what the mower missed, with its confidence in percent', () => {
+    const f = { run: '1', seq: 1, person: 0, animal: 0, frames: 23, image: true };
+    expect(onPatrolFrame(SN, f, 0)).toEqual([]);
+    expect(onPatrolPhotoChecked(SN, f, { person: 0.87, animal: 0 }, 1)).toEqual(['person']);
+    expect(dispatchPatrolDetectionEvent).toHaveBeenCalledTimes(1);
+    expect(dispatchPatrolDetectionEvent).toHaveBeenCalledWith(SN, { run: '1', seq: 1, kind: 'person', points: 87, image: true });
+  });
+
+  it('a person both the mower and the photo check saw pushes once', () => {
+    const f = { run: '1', seq: 1, person: 60, animal: 0, frames: 3, image: true };
+    expect(onPatrolFrame(SN, f, 0)).toEqual(['person']);
+    expect(onPatrolPhotoChecked(SN, f, { person: 0.9, animal: 0 }, 1)).toEqual(['person']);   // seen, not pushed again
+    expect(dispatchPatrolDetectionEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('a photo check that found nothing pushes nothing', () => {
+    expect(onPatrolPhotoChecked(SN, { run: '1', seq: 1, person: 0, animal: 0, frames: 20, image: true }, { person: 0, animal: 0 })).toEqual([]);
+    expect(dispatchPatrolDetectionEvent).not.toHaveBeenCalled();
   });
 
   it('every round that sees something pushes by default; an unknown choice is every round too', () => {
@@ -711,3 +732,23 @@ describe('patrol service', () => {
     });
   });
 });
+
+describe('seenKinds', () => {
+  const f = (o: Partial<{ person: number; animal: number; frames: number; yolo: { person: number; animal: number } }>) =>
+    ({ person: 0, animal: 0, frames: 20, ...o });
+  it('is the mower verdict when the photo was not checked', () => {
+    expect(seenKinds(f({ person: 100 }), 40)).toEqual(['person']);
+    expect(seenKinds(f({ frames: 1 }), 40)).toBeNull();
+  });
+  it('adds what the photo check saw, and keeps what only the mower saw', () => {
+    expect(seenKinds(f({ animal: 100, yolo: { person: 0.7, animal: 0 } }), 40)).toEqual(['person', 'animal']);
+  });
+  it('is no data only when neither the mower nor the photo had any', () => {
+    expect(seenKinds(f({ frames: 1, yolo: { person: 0, animal: 0 } }), 40)).toEqual([]);
+    expect(seenKinds(f({ frames: 1, yolo: { person: 0.6, animal: 0 } }), 40)).toEqual(['person']);
+  });
+  it('yoloKinds of nothing is nothing', () => {
+    expect(yoloKinds(undefined)).toEqual([]);
+  });
+});
+

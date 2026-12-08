@@ -2,6 +2,14 @@
 
 Format: most-recent first. Each entry is dated and names the endpoint(s) affected.
 
+## 2026-12-08 - patrol photos are checked by the server
+
+- `POST /api/nova-file-server/patrol/uploadFrame` still answers `ok(null)` as
+  before, and as before straight after storing the checkpoint. The photo is then
+  checked for people and animals in the background; the result is stored on the
+  checkpoint and can raise a `patrol_detection` notification (GH #165). Request,
+  response and status codes did not change.
+
 ## 2026-11-12 - appUserInfo says whether the account is an admin
 
 - `GET /api/nova-user/appUser/appUserInfo` also returns `isAdmin` (boolean).

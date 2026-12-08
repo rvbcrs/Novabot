@@ -1,26 +1,25 @@
 // server/src/services/patrolRoute.ts
 /**
- * Night patrol route: checkpoints along each chosen zone's border, a little
- * inside it. The mower drives them with nav2 (blades off) and re-checks every
- * point against its own zone files, so a point that lands wrong is skipped
+ * Night patrol route: checkpoints on a grid over each chosen zone (the area
+ * centroid per square, GH #180). The mower drives them with nav2 (blades
+ * off) and re-checks every point against its own zone files, so a point that lands wrong is skipped
  * there, never driven. Pure: no DB, no MQTT.
  * Design: docs/superpowers/specs/2026-10-14-night-patrol-design.md
  */
 import { pointInPolygon, type XY } from '../maps/editGeometry.js';
 
 /**
- * How far inside the border a checkpoint lies. On the first live patrol
- * (2026-10-15, 0.6 m) the checkpoints were occupied costmap cells (hedge
- * overhang, the edge of the pool); the main cause was a map frame 1.57 m off
- * its map, and 1.0 m is a mitigation for hedges and pool edges. A point is
- * kept only when it lies at least 0.8 * this (0.8 m) from every edge, so a
- * strip needs to be 1.8 m wide.
+ * How far a checkpoint keeps from every border edge. Hedge overhang and pool
+ * edges were occupied costmap cells at 0.6 m (first live patrol, 2026-10-15)
+ * and the old 1.0 m border walk still kept some points 0.8 m from an edge; the
+ * grid patrol covers the middle of the zone, so a checkpoint near the border
+ * is simply dropped (GH #180).
  */
-export const PATROL_INSET_M = 1.0;
+export const PATROL_INSET_M = 1.5;
 /**
  * A checkpoint keeps this much from every recorded obstacle of its zone (the
- * trampoline, the pond, a tree). The border inset never knew about those, and
- * a checkpoint in one is a goal nav2 refuses (live LFIN2230700238, 2026-10-18).
+ * trampoline, the pond, a tree). A checkpoint in one is a goal nav2 refuses
+ * (live LFIN2230700238, 2026-10-18).
  */
 export const PATROL_OBSTACLE_CLEAR_M = 0.8;
 /** The mower refuses more (extended_commands.py PATROL_MAX_POINTS). */
@@ -43,43 +42,71 @@ export function distToBoundary(p: XY, poly: XY[]): number {
   return d;
 }
 
-function signedArea(poly: XY[]): number {
-  let s = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i], b = poly[(i + 1) % poly.length];
-    s += a.x * b.y - b.x * a.y;
+/** The part of `poly` inside the axis-aligned square [x0,x1] x [y0,y1] (Sutherland-Hodgman). */
+function clipToSquare(poly: XY[], x0: number, y0: number, x1: number, y1: number): XY[] {
+  const edges: Array<{ inside: (p: XY) => boolean; cut: (a: XY, b: XY) => XY }> = [
+    { inside: p => p.x >= x0, cut: (a, b) => ({ x: x0, y: a.y + (b.y - a.y) * (x0 - a.x) / (b.x - a.x) }) },
+    { inside: p => p.x <= x1, cut: (a, b) => ({ x: x1, y: a.y + (b.y - a.y) * (x1 - a.x) / (b.x - a.x) }) },
+    { inside: p => p.y >= y0, cut: (a, b) => ({ x: a.x + (b.x - a.x) * (y0 - a.y) / (b.y - a.y), y: y0 }) },
+    { inside: p => p.y <= y1, cut: (a, b) => ({ x: a.x + (b.x - a.x) * (y1 - a.y) / (b.y - a.y), y: y1 }) },
+  ];
+  let out = poly;
+  for (const { inside, cut } of edges) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const cur = input[i], prev = input[(i + input.length - 1) % input.length];
+      if (inside(cur)) {
+        if (!inside(prev)) out.push(cut(prev, cur));
+        out.push(cur);
+      } else if (inside(prev)) out.push(cut(prev, cur));
+    }
+    if (out.length === 0) break;
   }
-  return s / 2;
+  return out;
 }
 
-/**
- * Every `spacingM` metres along the border take the border point, step
- * `insetM` along that edge's inward normal, and keep the point only when it
- * lies inside and at least 0.8 * insetM from every edge. A narrow neck or a
- * sharp corner then gives no checkpoint rather than one in the hedge.
- * `spacingM` must be at least 0.5 m. A smaller or non-numeric spacing plans
- * nothing: the walk along an edge takes len / spacingM steps, so a tiny value
- * would never finish.
- */
-export function patrolCheckpoints(poly: XY[], spacingM = 6, insetM = PATROL_INSET_M): XY[] {
-  if (poly.length < 3 || !(spacingM >= 0.5)) return [];
-  const ccw = signedArea(poly) > 0;
-  const out: XY[] = [];
-  let carry = spacingM / 2;   // the first checkpoint half a step along the border
+/** Area centroid of a simple polygon, or null when it has no area. */
+function areaCentroid(poly: XY[]): XY | null {
+  let a2 = 0, cx = 0, cy = 0;
   for (let i = 0; i < poly.length; i++) {
-    const a = poly[i], b = poly[(i + 1) % poly.length];
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len === 0) continue;
-    // Interior lies left of each edge on a counter-clockwise polygon.
-    const nx = (ccw ? -(b.y - a.y) : (b.y - a.y)) / len;
-    const ny = (ccw ? (b.x - a.x) : -(b.x - a.x)) / len;
-    let s = carry;
-    for (; s <= len; s += spacingM) {
-      const t = s / len;
-      const q = { x: a.x + t * (b.x - a.x) + nx * insetM, y: a.y + t * (b.y - a.y) + ny * insetM };
-      if (pointInPolygon(q, poly) && distToBoundary(q, poly) >= 0.8 * insetM) out.push(q);
+    const p = poly[i], q = poly[(i + 1) % poly.length];
+    const cross = p.x * q.y - q.x * p.y;
+    a2 += cross; cx += (p.x + q.x) * cross; cy += (p.y + q.y) * cross;
+  }
+  return Math.abs(a2) < 1e-9 ? null : { x: cx / (3 * a2), y: cy / (3 * a2) };
+}
+
+/** The most grid cells one zone may be cut into: a bound, so a huge polygon never stalls the server. */
+const PATROL_MAX_CELLS = 40000;
+
+/**
+ * Cut the zone into `cellM` squares on a grid anchored at the map origin and
+ * take the area centroid of the zone inside each square. A centroid is kept
+ * only when it lies inside the zone (a concave bite can put it outside) and at
+ * least `clearM` from every edge, so a point near the border or in a narrow
+ * neck is dropped. A zone with no such point gets its own area centroid when
+ * that one qualifies, so a small garden still has a checkpoint.
+ * `cellM` must be at least 2 m; a smaller or non-numeric cell, or a zone that
+ * would need more than PATROL_MAX_CELLS cells, plans nothing.
+ */
+export function patrolCheckpoints(poly: XY[], cellM = 10, clearM = PATROL_INSET_M): XY[] {
+  if (poly.length < 3 || !(cellM >= 2)) return [];
+  const xs = poly.map(p => p.x), ys = poly.map(p => p.y);
+  const i0 = Math.floor(Math.min(...xs) / cellM), i1 = Math.floor(Math.max(...xs) / cellM);
+  const j0 = Math.floor(Math.min(...ys) / cellM), j1 = Math.floor(Math.max(...ys) / cellM);
+  if ((i1 - i0 + 1) * (j1 - j0 + 1) > PATROL_MAX_CELLS) return [];
+  const usable = (c: XY | null): c is XY => c !== null && pointInPolygon(c, poly) && distToBoundary(c, poly) >= clearM;
+  const out: XY[] = [];
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const c = areaCentroid(clipToSquare(poly, i * cellM, j * cellM, (i + 1) * cellM, (j + 1) * cellM));
+      if (usable(c)) out.push(c);
     }
-    carry = s - len;
+  }
+  if (out.length === 0) {
+    const whole = areaCentroid(poly);
+    if (usable(whole)) out.push(whole);
   }
   return out;
 }
@@ -122,7 +149,7 @@ function dockZone(polys: Map<string, XY[]>, dock: XY | null): string | null {
  * dock's zone only. Above `maxPoints` every zone is thinned by the same
  * stride, so a big garden still gets checkpoints all round.
  * At most `maxPoints` zones are planned (the dock's zone survives that cut).
- * A cap below 1, or a spacing below 0.5 m or NaN, plans nothing. A zone with a
+ * A cap below 1, or a cell below 2 m or NaN, plans nothing. A zone with a
  * vertex beyond PATROL_MAX_COORD_M is skipped whole.
  */
 export function buildPatrolZones(
@@ -132,7 +159,7 @@ export function buildPatrolZones(
 ): PatrolZone[] {
   const obstacles = obstaclesByZone(obstacleRows);
   if (maxPoints < 1) return [];
-  if (!(spacingM >= 0.5)) return [];
+  if (!(spacingM >= 2)) return [];
   const polys = new Map<string, XY[]>();
   const existing = new Set<string>();   // every zone with a row, usable polygon or not
   for (const r of rows) {

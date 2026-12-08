@@ -12,6 +12,8 @@ export const PATROL_KEEP_RUNS = 30;
 
 export interface PatrolFrameMeta {
   seq: number; x: number; y: number; person: number; animal: number; frames: number; image: boolean; ts: number;
+  /** The server's own check of the photo (patrolDetector.ts): best confidence per kind; absent = not checked. */
+  yolo?: { person: number; animal: number };
 }
 export interface PatrolRun { run: string; startedAt: number; frames: PatrolFrameMeta[] }
 
@@ -31,6 +33,17 @@ export function savePatrolFrame(sn: string, run: string, meta: PatrolFrameMeta, 
   for (const old of runs.slice(0, -PATROL_KEEP_RUNS)) {
     fs.rmSync(path.join(PATROL_DIR, sn, old), { recursive: true, force: true });
   }
+}
+
+/** Adds the server's check of the photo to its stored checkpoint. False when the checkpoint is gone (a newer run pruned it). */
+export function setPatrolFrameYolo(sn: string, run: string, seq: number, yolo: { person: number; animal: number }): boolean {
+  if (!SN_RE.test(sn) || !RUN_RE.test(run)) return false;
+  const file = path.join(PATROL_DIR, sn, run, `${seq}.json`);
+  try {
+    const meta = JSON.parse(fs.readFileSync(file, 'utf8')) as PatrolFrameMeta;
+    fs.writeFileSync(file, JSON.stringify({ ...meta, yolo }));
+    return true;
+  } catch { return false; }
 }
 
 export function listPatrolRuns(sn: string): PatrolRun[] {

@@ -9,8 +9,9 @@
  */
 import express, { Router, Request, Response } from 'express';
 import { ok, fail } from '../../types/index.js';
-import { savePatrolFrame } from '../../services/patrolFrames.js';
-import { isActivePatrolRun, onPatrolFrame } from '../../services/patrolService.js';
+import { savePatrolFrame, setPatrolFrameYolo } from '../../services/patrolFrames.js';
+import { isActivePatrolRun, onPatrolFrame, onPatrolPhotoChecked } from '../../services/patrolService.js';
+import { detectInPhoto } from '../../services/patrolDetector.js';
 
 // What the mower writes for x and y ("%.3f") and for the counts (plain integers).
 const SIGNED_DECIMAL = /^-?\d+(\.\d+)?$/;
@@ -54,8 +55,17 @@ patrolRouter.post(
       saved = false;
       console.warn(`[Patrol] ${sn} run=${run} seq=${seq}: frame not stored:`, e);
     }
-    onPatrolFrame(sn, { run, seq, person, animal, frames, image: !!jpeg && saved });
+    const report = { run, seq, person, animal, frames, image: !!jpeg && saved };
+    onPatrolFrame(sn, report);
     if (!saved) { res.status(500).json(fail('patrol frame not stored', 500)); return; }
-    res.json(ok(null));
+    res.json(ok(null));   // the mower waits 20 s for this: the photo check runs after the answer
+    if (jpeg) {
+      void detectInPhoto(jpeg).then((yolo) => {
+        if (!yolo) return;
+        setPatrolFrameYolo(sn, run, seq, yolo);
+        const kinds = onPatrolPhotoChecked(sn, report, yolo);
+        if (kinds.length) console.log(`[Patrol] ${sn} run=${run} seq=${seq} photo check: ${kinds.join('+')} (person=${yolo.person.toFixed(2)} animal=${yolo.animal.toFixed(2)})`);
+      }).catch((e) => console.warn(`[Patrol] ${sn} run=${run} seq=${seq}: photo check failed:`, e));
+    }
   },
 );

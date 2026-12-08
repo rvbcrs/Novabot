@@ -89,7 +89,7 @@ import { applyMapsToMower as autoPushMapsInBackground, getMapApplySnapshot } fro
 import { selectParaRepush } from '../mqtt/paraRepush.js';
 import { deriveMowerActivity } from '../mqtt/mowerActivity.js';
 import { MOW_PARA_SETTLE_MS, edgeObstacleLevel, mowPerceptionLevel, startEdgeCuts } from '../services/mowingService.js';
-import { startPatrol, stopPatrol, readPatrolSettings, alertKinds } from '../services/patrolService.js';
+import { startPatrol, stopPatrol, readPatrolSettings, seenKinds } from '../services/patrolService.js';
 import { planPatrol } from '../services/patrolPlan.js';
 import { withPatrolOutcome } from '../services/patrolRuns.js';
 import { patrolRunsRepo } from '../db/repositories/patrolRuns.js';
@@ -3328,8 +3328,14 @@ async function runAutoReanchor(sn: string, cycle: ReanchorCycle): Promise<void> 
       const before = await readMowerMapSnapshot(sn, operation);
       check();
       if (!before || !snapshotAnchorMatches(before, anchor)) throw new ReanchorError(M`De dockankers in server, kanalen en maaierbestanden spreken elkaar tegen. Eerst onderzoeken; niets gewijzigd.`);
+      // The firmware checks anchor_x/anchor_y against its own saved dock to the
+      // millimetre, and the measurement uses that dock too. The channel only has
+      // to agree within the 2 cm snapshotAnchorMatches already enforced above; a
+      // 1 mm channel-to-dock rule refused a freshly mapped mower whose channel
+      // started 1-2 cm from the dock, while the dock channel repair (also 2 cm)
+      // reported nothing to repair (FB report, Nov 2026).
       const savedDock = snapshotDockPose(before);
-      if (!savedDock || Math.hypot(savedDock.x - anchor.x, savedDock.y - anchor.y) > .001) throw new ReanchorError(M`Kanaalanker en opgeslagen dockpositie moeten hetzelfde punt zijn.`);
+      if (!savedDock) throw new ReanchorError(M`Geen eenduidige opgeslagen dockpositie.`);
       const pending = getPendingReanchor(sn);
       let needsPostWriteCheck = false;
       if (pending) {
@@ -3391,10 +3397,10 @@ async function runAutoReanchor(sn: string, cycle: ReanchorCycle): Promise<void> 
         setPendingReanchor(sn, JSON.stringify({ backupDir, expected }));
         setReanchor(sn, cycle, 'anchor', M`De gemeten GPS-oorsprong herstellen; dockanker en zones blijven vast.`);
         const response = await operation.command('reanchor_pos', { protocol: 'base-link-reanchor-v1',
-          frame_fingerprint: measured.signature, utm_origin: expected, anchor_x: anchor.x, anchor_y: anchor.y }, 90_000);
+          frame_fingerprint: measured.signature, utm_origin: expected, anchor_x: savedDock.x, anchor_y: savedDock.y }, 90_000);
         check();
         const echoed = response?.anchor as { x?: number; y?: number } | undefined;
-        if (response?.result !== 0 || response.protocol !== 'base-link-reanchor-v1' || !sameReanchorOrigin(response.utm_origin, expected) || echoed?.x !== anchor.x || echoed?.y !== anchor.y) {
+        if (response?.result !== 0 || response.protocol !== 'base-link-reanchor-v1' || !sameReanchorOrigin(response.utm_origin, expected) || echoed?.x !== savedDock.x || echoed?.y !== savedDock.y) {
           throw new ReanchorError(M`Oorsprong niet aantoonbaar geladen. De vervolgcontrole blijft opgeslagen; opnieuw starten leest eerst de uitkomst terug.`);
         }
         const loaded = await readMowerMapSnapshot(sn, operation);
@@ -4668,7 +4674,7 @@ dashboardRouter.get('/patrol/:sn/runs', (req: Request, res: Response) => {
   const min = readPatrolSettings(sn).minPoints;
   const runs = withPatrolOutcome(listPatrolRuns(sn), patrolRunsRepo.get(sn)).map(r => ({
     ...r,
-    frames: r.frames.map(f => ({ ...f, seen: alertKinds(f, min) })),
+    frames: r.frames.map(f => ({ ...f, seen: seenKinds(f, min) })),
   }));
   res.json({ ok: true, runs });
 });

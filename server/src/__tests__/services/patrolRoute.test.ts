@@ -11,59 +11,67 @@ const key = (ps: Array<{ x: number; y: number }>) => ps.map(p => `${p.x.toFixed(
 const strip = (width: number) => [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: width }, { x: 0, y: width }];
 
 describe('patrol checkpoints', () => {
-  // First live patrol, 2026-10-15: checkpoints 0.6 m inside the border were
-  // occupied costmap cells (hedge overhang, pool edge).
-  it('lie inside the zone, 1.0 m from the border, about every spacing metres', () => {
-    expect(PATROL_INSET_M).toBe(1.0);
-    const pts = patrolCheckpoints(SQ, 5);
-    expect(pts).toHaveLength(8);
+  // GH #180: one checkpoint per grid square, at the area centroid of the zone in it.
+  const BIG = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 20 }, { x: 0, y: 20 }];
+  it('puts one centroid in each 10 m square that is far enough from the border', () => {
+    expect(PATROL_INSET_M).toBe(1.5);
+    const pts = patrolCheckpoints(BIG, 10);
+    expect(key(pts)).toEqual(['15.00,5.00', '15.00,15.00', '25.00,5.00', '25.00,15.00', '5.00,5.00', '5.00,15.00'].sort());
     for (const p of pts) {
-      expect(pointInPolygon(p, SQ)).toBe(true);
-      expect(distToBoundary(p, SQ)).toBeCloseTo(1.0, 5);
+      expect(pointInPolygon(p, BIG)).toBe(true);
+      expect(distToBoundary(p, BIG)).toBeGreaterThanOrEqual(PATROL_INSET_M);
     }
   });
 
-  it('do not depend on the winding of the polygon', () => {
-    expect(key(patrolCheckpoints([...SQ].reverse(), 5))).toEqual(key(patrolCheckpoints(SQ, 5)));
+  it('anchors the grid at the map origin, not at the zone', () => {
+    // 4 m of the zone fall in the square [10,20) and 6 m in [20,30): two squares.
+    const pts = patrolCheckpoints([{ x: 16, y: 0 }, { x: 26, y: 0 }, { x: 26, y: 10 }, { x: 16, y: 10 }], 10);
+    expect(key(pts)).toEqual(['18.00,5.00', '23.00,5.00']);
   });
 
-  // A point is kept only when it lies at least 0.8 * inset (0.8 m) from every
-  // edge, so the opposite border of a strip must be 0.8 m beyond the checkpoint.
-  it('a strip narrower than 1.8 m (the inset plus 0.8 m) gets no checkpoint', () => {
-    for (const width of [1, 1.5, 1.7]) {
-      expect(patrolCheckpoints(strip(width), 3), `${width} m wide`).toEqual([]);
-    }
+  it('drops a centroid closer than 1.5 m to the border', () => {
+    // The 1 m sliver of the second square has its centroid 0.5 m from the border.
+    const pts = patrolCheckpoints([{ x: 0, y: 0 }, { x: 11, y: 0 }, { x: 11, y: 10 }, { x: 0, y: 10 }], 10);
+    expect(key(pts)).toEqual(['5.00,5.00']);
   });
 
-  it('a 1.5 m wide strip yields no checkpoints while a 3 m wide one does', () => {
-    expect(patrolCheckpoints(strip(1.5), 3)).toEqual([]);
-    const wide = patrolCheckpoints(strip(3), 3);
-    expect(wide.length).toBeGreaterThan(0);
-    for (const p of wide) {
-      expect(pointInPolygon(p, strip(3))).toBe(true);
-      expect(distToBoundary(p, strip(3))).toBeGreaterThanOrEqual(0.8);
-    }
+  it('does not depend on the winding of the polygon', () => {
+    expect(key(patrolCheckpoints([...BIG].reverse(), 10))).toEqual(key(patrolCheckpoints(BIG, 10)));
   });
 
-  it('a 1.9 m wide strip is the narrowest that keeps its checkpoints: the margin is 0.8 m, not the old 0.48 m', () => {
-    const pts = patrolCheckpoints(strip(1.9), 3);
-    expect(pts.length).toBeGreaterThan(0);
-    for (const p of pts) expect(distToBoundary(p, strip(1.9))).toBeGreaterThanOrEqual(0.8);
+  it('drops a centroid that a concave bite put outside the zone', () => {
+    // A C shape: the centroid of the square holding its mouth lies in the notch.
+    const C = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 3 }, { x: 3, y: 3 }, { x: 3, y: 7 }, { x: 10, y: 7 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+    for (const p of patrolCheckpoints(C, 10)) expect(pointInPolygon(p, C)).toBe(true);
+  });
+
+  it('a zone with no usable square keeps its own centroid when that qualifies', () => {
+    // 4 x 4 m: the square centroid is the zone centroid, 2 m from every edge.
+    expect(key(patrolCheckpoints([{ x: 3, y: 3 }, { x: 7, y: 3 }, { x: 7, y: 7 }, { x: 3, y: 7 }], 10))).toEqual(['5.00,5.00']);
+  });
+
+  it('a strip narrower than 3 m (twice the clearance) gets no checkpoint', () => {
+    for (const width of [1, 2, 2.9]) expect(patrolCheckpoints(strip(width), 10), `${width} m wide`).toEqual([]);
   });
 
   it('a degenerate polygon gets none', () => {
-    expect(patrolCheckpoints([{ x: 0, y: 0 }, { x: 1, y: 1 }], 3)).toEqual([]);
+    expect(patrolCheckpoints([{ x: 0, y: 0 }, { x: 1, y: 1 }], 10)).toEqual([]);
+  });
+
+  it('plans nothing for a zone that would need more than the cell bound', () => {
+    expect(patrolCheckpoints([{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }, { x: 0, y: 500 }], 2)).toEqual([]);
   });
 });
 
 describe('patrol checkpoints and recorded obstacles', () => {
   // 2026-10-18 on LFIN2230700238: a checkpoint beside the trampoline. The
   // border inset knows nothing about obstacles; the planner does.
-  const trampoline = [{ x: 0, y: 4 }, { x: 2.5, y: 4 }, { x: 2.5, y: 6 }, { x: 0, y: 6 }];   // against the west border
+  const SQ20 = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }];
+  const trampoline = [{ x: 8, y: 8 }, { x: 11, y: 8 }, { x: 11, y: 11 }, { x: 8, y: 11 }];   // on the middle checkpoint
   const obstacle = (zone: string) => ({ canonical_name: `${zone}_0_obstacle`, map_area: JSON.stringify(trampoline) });
   it('drops a checkpoint in or within 0.8 m of an obstacle of its zone', () => {
-    const plain = buildPatrolZones([row('map0', SQ)], ['map0'], 2, null)[0].points;
-    const kept = buildPatrolZones([row('map0', SQ)], ['map0'], 2, null, undefined, [obstacle('map0')])[0].points;
+    const plain = buildPatrolZones([row('map0', SQ20)], ['map0'], 4, null)[0].points;
+    const kept = buildPatrolZones([row('map0', SQ20)], ['map0'], 4, null, undefined, [obstacle('map0')])[0].points;
     expect(plain.some(([x, y]) => pointInPolygon({ x, y }, trampoline))).toBe(true);
     expect(kept.length).toBe(plain.length - 1);
     for (const [x, y] of kept) {
@@ -72,9 +80,9 @@ describe('patrol checkpoints and recorded obstacles', () => {
     }
   });
   it("an obstacle of another zone, or a broken one, changes nothing", () => {
-    const plain = buildPatrolZones([row('map0', SQ)], ['map0'], 2, null)[0].points;
-    expect(buildPatrolZones([row('map0', SQ)], ['map0'], 2, null, undefined, [obstacle('map1')])[0].points).toEqual(plain);
-    expect(buildPatrolZones([row('map0', SQ)], ['map0'], 2, null, undefined, [{ canonical_name: 'map0_0_obstacle', map_area: '{oops' }])[0].points).toEqual(plain);
+    const plain = buildPatrolZones([row('map0', SQ20)], ['map0'], 4, null)[0].points;
+    expect(buildPatrolZones([row('map0', SQ20)], ['map0'], 4, null, undefined, [obstacle('map1')])[0].points).toEqual(plain);
+    expect(buildPatrolZones([row('map0', SQ20)], ['map0'], 4, null, undefined, [{ canonical_name: 'map0_0_obstacle', map_area: '{oops' }])[0].points).toEqual(plain);
   });
 });
 
@@ -222,9 +230,9 @@ describe('patrol plan', () => {
     }
   });
 
-  it('still plans at the half-metre minimum spacing', () => {
-    expect(patrolCheckpoints(SQ, 0.5).length).toBeGreaterThan(0);
-    const plan = buildPatrolZones([row('map0', SQ)], ['map0'], 0.5, null);
+  it('still plans at the 2 m minimum cell', () => {
+    expect(patrolCheckpoints(SQ, 2).length).toBeGreaterThan(0);
+    const plan = buildPatrolZones([row('map0', SQ)], ['map0'], 2, null);
     expect(plan.map(z => z.zone)).toEqual(['map0']);
     expect(plan[0].points.length).toBeLessThanOrEqual(PATROL_MAX_POINTS);
   });

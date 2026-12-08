@@ -113,6 +113,9 @@ RUN mkdir -p /data/storage /data/firmware
 # Semi-stabiel: statische assets
 COPY server/public server/public
 
+# Stabiel: yolov8n (patrouillefoto's, GH #165), ~12 MB, geëxporteerd uit de officiële yolov8n.pt
+COPY server/models server/models
+
 # Verandert per release: release notes voor de dashboard-popup
 COPY server/release-notes.json server/
 
