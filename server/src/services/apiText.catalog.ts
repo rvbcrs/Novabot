@@ -171,11 +171,6 @@ export const CATALOG: Catalog = {
     fr: "Les références de station du serveur, des passages et des fichiers sont contradictoires. Vérifiez d’abord ; aucune modification effectuée.",
     de: "Dockreferenzen in Server, Kanälen und Mäherdateien widersprechen sich. Zuerst untersuchen; nichts geändert.",
   },
-  "Kanaalanker en opgeslagen dockpositie moeten hetzelfde punt zijn.": {
-    en: "The channel reference and saved dock position must be the same point.",
-    fr: "La référence du passage et la position enregistrée de la station doivent être le même point.",
-    de: "Kanalreferenz und gespeicherte Dockposition müssen derselbe Punkt sein.",
-  },
   "Herankerbackup hoort bij een andere maaier.": {
     en: "The re-anchor backup belongs to a different mower.",
     fr: "La sauvegarde de réancrage appartient à une autre tondeuse.",
@@ -1240,6 +1235,11 @@ export const CATALOG: Catalog = {
     en: "mower offline: the mask is read live from the mower",
     fr: "tondeuse hors ligne : le masque est lu en direct sur la tondeuse",
     de: "Mäher offline: die Maske wird live vom Mäher gelesen",
+  },
+  "het masker vereist OpenNova custom firmware: stock firmware geeft zijn kaartbestanden niet vrij": {
+    en: "the mask requires OpenNova custom firmware: stock firmware does not share its map files",
+    fr: "le masque nécessite le firmware personnalisé OpenNova : le firmware d'origine ne partage pas ses fichiers de carte",
+    de: "die Maske erfordert die OpenNova Custom-Firmware: die Standard-Firmware gibt ihre Kartendateien nicht heraus",
   },
   "maaier staat niet op het dock: battery_state={0} (CHARGING nodig)": {
     en: "mower not on dock: battery_state={0} (need CHARGING)",

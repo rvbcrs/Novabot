@@ -249,10 +249,12 @@ every router has.
 
 ### "I don't want to change my DNS for the whole network"
 
-Then the mower and charger cannot be redirected: they take their DNS from
-DHCP and offer no way to set it by hand. The only way around it is to
-provision them with the [OpenNova app](../user-guide/opennova-app.md#provisioning-pointing-a-device-at-your-server),
-which writes your server's address into them directly. Your phone can still
+Then a mower on stock firmware cannot reach your server. Its firmware only
+accepts the `lfibot.com` names, and it takes its DNS from DHCP with no way to
+set it by hand. Custom firmware does not have that limit: it accepts your
+server's address from the [OpenNova app](../user-guide/opennova-app.md#provisioning-pointing-a-device-at-your-server)
+and finds the server by itself. But custom firmware is installed through your
+server, so the first time you need the redirect anyway. Your phone can still
 use its own DNS (Settings → Wi-Fi → your network → DNS → manual) for the
 official app.
 

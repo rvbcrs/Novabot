@@ -48,6 +48,7 @@ import { usePatrolView } from '../../hooks/usePatrolView';
 import type { PatrolMapView } from '../../utils/patrolPlan';
 import { patrolStatus } from '../../utils/patrolStatus';
 import { useExperimental } from '../../utils/experimental';
+import { isLocalizationHealthy } from '../../utils/localization';
 
 // Path direction: 0–180° in 15° steps (matches app StartMowSheet.tsx stepper).
 
@@ -363,7 +364,7 @@ export function MowerControls({
   // Edge cut + re-anchor zijn extended commands → alleen OpenNova firmware.
   const firmwareSupported = isOpenNovaFirmware(sensors?.sw_version ?? sensors?.version);
   const gpsEnabled = sensors?.gps_state === 'ENABLE';
-  const locInitialized = sensors?.localization_state === 'INITIALIZED' || sensors?.localization_state === 'Initialized';
+  const locInitialized = isLocalizationHealthy(sensors?.localization_state);
   const mappingReady = gpsEnabled && locInitialized;
 
   // Refetch on EVERY sn change — gating on maps.length===0 left the previous

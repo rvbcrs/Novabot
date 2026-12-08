@@ -385,7 +385,7 @@ describe('patrol plan and report routes', () => {
       known();
       const res = await request(server).get(`${B}/patrol/${PSN}/plan`);
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({ ok: true, zones: [], spacingM: 6, insetM: PATROL_INSET_M });
+      expect(res.body).toEqual({ ok: true, zones: [], spacingM: 10, insetM: PATROL_INSET_M });
     });
 
     it('starts nothing and sends the mower nothing', async () => {
