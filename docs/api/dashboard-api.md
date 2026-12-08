@@ -624,7 +624,7 @@ and read with `GET /api/dashboard/device-settings/:sn`.
 | Key | Range | Default | Description |
 |-----|-------|---------|-------------|
 | `patrol_zones` | JSON array of `mapN` | `[]` | Zones to patrol; empty means the dock's zone |
-| `patrol_spacing_m` | 3 to 15 | 6 | Metres between checkpoints along the border |
+| `patrol_spacing_m` | 3 to 30 | 10 | Size in metres of the grid squares; one checkpoint (area centroid) per square |
 | `patrol_dwell_s` | 3 to 20 | 6 | Seconds spent looking at each checkpoint |
 | `patrol_headlight` | 0 to 100 | 100 | Headlight level during the patrol |
 | `patrol_min_points` | 5 to 2000 | 40 | Score at which a person or animal counts as seen |

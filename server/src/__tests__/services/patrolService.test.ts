@@ -161,7 +161,7 @@ describe('patrol service', () => {
     deviceSettingsRepo.upsert(SN, 'patrol_photo_topic', '/etc/passwd');
     deviceSettingsRepo.upsert(SN, 'patrol_zones', '["map1","x;y"]');
     const s = readPatrolSettings(SN);
-    expect(s.spacingM).toBe(15);
+    expect(s.spacingM).toBe(30);
     expect(s.photoTopic).toBe('front');
     expect(s.zones).toEqual(['map1']);
     expect(s.minPoints).toBe(40);

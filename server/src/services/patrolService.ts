@@ -70,7 +70,7 @@ export function readPatrolSettings(sn: string): PatrolSettings {
   const topic = s.get(PATROL_KEYS.photoTopic);
   return {
     zones,
-    spacingM: clamp(s.get(PATROL_KEYS.spacing), 3, 15, 6),
+    spacingM: clamp(s.get(PATROL_KEYS.spacing), 3, 30, 10),
     dwellS: clamp(s.get(PATROL_KEYS.dwell), 3, 20, 6),
     headlight: Math.round(clamp(s.get(PATROL_KEYS.headlight), 0, 100, 100)),
     // Default from the Phase-0 night test (spec, "Phase 0 result").
