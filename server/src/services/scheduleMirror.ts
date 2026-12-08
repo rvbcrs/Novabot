@@ -19,6 +19,7 @@
  */
 import { cutGrassPlanRepo, equipmentRepo, mapRepo, scheduleRepo } from '../db/repositories/index.js';
 import type { ScheduleRow } from '../db/repositories/schedules.js';
+import { effectiveStartTime } from './scheduleRunner.js';
 import type { CutGrassPlanRow } from '../db/repositories/cutGrassPlans.js';
 
 const APP_PREFIX = 'app:';
@@ -123,7 +124,7 @@ export function mirrorScheduleToPlan(scheduleId: string): void {
   const map = row.map_id ? mapRepo.findWithAreaOrderByMapId(row.mower_sn).find(m => m.map_id === row.map_id) : null;
   const slot = slotOf(map?.canonical_name);
   const data = {
-    startTime: row.start_time,
+    startTime: effectiveStartTime(row),   // the sun time today for a sun-anchored schedule
     endTime: row.end_time ?? null,
     weekday: JSON.stringify(weekdaysToWeeks(weekdays)),
     repeat: true,

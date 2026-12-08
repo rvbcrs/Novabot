@@ -22,6 +22,7 @@ import { emitScheduleEvent, pushMqttLog } from '../dashboard/socketHandler.js';
 import type { ScheduleRow } from '../db/repositories/schedules.js';
 import { M, renderMsg, type Lang, type Msg } from './serverText.js';
 import { serverTimeZone } from '../utils/serverTimeZone.js';
+import { sunTimes, isSunEvent } from './sunTimes.js';
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let edgeIntervalId: ReturnType<typeof setInterval> | null = null;
@@ -364,7 +365,73 @@ function wallTime(row: ScheduleRow, at: Date): string {
   return `${String(Math.floor(wc.minutesIntoDay / 60)).padStart(2, '0')}:${String(wc.minutesIntoDay % 60).padStart(2, '0')}`;
 }
 
-export function getScheduleOccurrence(row: ScheduleRow, now: Date): Date | null {
+/**
+ * Where to compute sunrise/sunset for a mower: the charger's GPS when it is
+ * known, else the mower's last reported fix. The charger GPS is only captured
+ * once the dashboard sees the mower docked; until then the mower's own fix
+ * (a few metres away) is just as good for the sun, which moves ~4 s per km.
+ */
+function sunPosition(mowerSn: string): { lat: number; lng: number } | null {
+  const charger = getChargerGps(mowerSn);
+  if (charger) return charger;
+  const cache = deviceCache.get(mowerSn);
+  const lat = parseFloat(cache?.get('latitude') ?? '');
+  const lng = parseFloat(cache?.get('longitude') ?? '');
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (Math.abs(lat) < 1e-3 && Math.abs(lng) < 1e-3) return null; // no RTK fix yet
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+
+/**
+ * Start of a sun-anchored schedule on the calendar day `wc` (in the schedule's
+ * zone): sunrise/sunset at the charging station plus start_offset_min. Null when
+ * the schedule is not sun-anchored, there is no GPS position yet, or no sun
+ * event lands on that day (polar day or night); the caller then falls back to
+ * start_time. Patrols keep their own clock window and never use the sun.
+ *
+ * The event of the day before or after can land on `wc` too (a sunrise east of
+ * UTC that falls on the previous UTC day, or +180 min after a late sunset that
+ * crosses midnight), so three days are tried and the one whose start falls on
+ * `wc` in the schedule's zone wins.
+ */
+function sunStart(
+  row: ScheduleRow,
+  wc: { year: number; month: number; day: number },
+  gps?: { lat: number; lng: number } | null,
+): Date | null {
+  if (row.kind === 'patrol' || !isSunEvent(row.start_anchor)) return null;
+  const pos = gps === undefined ? sunPosition(row.mower_sn) : gps;
+  if (!pos) return null;
+  for (const delta of [0, -1, 1]) {
+    const d = new Date(Date.UTC(wc.year, wc.month - 1, wc.day + delta));
+    const event = sunTimes(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), pos.lat, pos.lng)[row.start_anchor];
+    if (event === null) continue;
+    const start = new Date(event + (row.start_offset_min ?? 0) * 60_000);
+    const on = wallClock(start, row.timezone ?? null);
+    if (on.year === wc.year && on.month === wc.month && on.day === wc.day) return start;
+  }
+  return null;
+}
+
+/**
+ * The HH:MM a schedule starts on the day of `at` in its zone: the sun-anchored
+ * time when it is one and can be computed, else start_time.
+ */
+export function effectiveStartTime(
+  row: ScheduleRow,
+  at: Date = new Date(),
+  gps?: { lat: number; lng: number } | null,
+): string {
+  const sun = sunStart(row, wallClock(at, row.timezone ?? null), gps);
+  return sun ? wallTime(row, sun) : row.start_time;
+}
+
+export function getScheduleOccurrence(
+  row: ScheduleRow,
+  now: Date,
+  gps?: { lat: number; lng: number } | null,
+): Date | null {
   const wc = wallClock(now, row.timezone ?? null);
 
   // Match today against either the interval-days rule (preferred when set)
@@ -383,6 +450,11 @@ export function getScheduleOccurrence(row: ScheduleRow, now: Date): Date | null 
     const weekdays: number[] = JSON.parse(row.weekdays);
     if (!weekdays.includes(wc.weekday)) return null; // 0=Sunday
   }
+
+  // Sunrise/sunset schedules follow the seasons; without a GPS fix they fall
+  // back to start_time below.
+  const sun = sunStart(row, wc, gps);
+  if (sun) return sun;
 
   const [hourText = '0', minuteText = '0'] = row.start_time.split(':');
   const hour = Number(hourText);
@@ -498,7 +570,7 @@ function checkSchedules() {
           || (Number.isFinite(lastTriggered) && lastTriggered >= scheduledAt.getTime());
         const existedThen = !Number.isFinite(createdAt) || createdAt <= scheduledAt.getTime();
         if (!decided && existedThen) {
-          logScheduleDecision(row, false, 'MISSED', M`de server draaide niet om ${slot ? wallTime(row, slot.slotAt) : row.start_time}`);
+          logScheduleDecision(row, false, 'MISSED', M`de server draaide niet om ${slot ? wallTime(row, slot.slotAt) : wallTime(row, scheduledAt)}`);
         }
       }
       continue;
