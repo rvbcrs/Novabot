@@ -1629,21 +1629,25 @@ export const CATALOG: Catalog = {
     en: "startAnchor must be time, sunrise or sunset",
     fr: "startAnchor doit être time, sunrise ou sunset",
     de: "startAnchor muss time, sunrise oder sunset sein",
+    es: "startAnchor tiene que ser time, sunrise o sunset",
   },
   "Een patrouille kan niet op zonsopkomst of zonsondergang starten": {
     en: "A patrol cannot start at sunrise or sunset",
     fr: "Une patrouille ne peut pas démarrer au lever ou au coucher du soleil",
     de: "Eine Patrouille kann nicht bei Sonnenaufgang oder Sonnenuntergang starten",
+    es: "Una patrulla no puede arrancar al amanecer ni al atardecer",
   },
   "startOffsetMin moet een heel getal van -180 tot en met 180 zijn": {
     en: "startOffsetMin must be a whole number from -180 to 180",
     fr: "startOffsetMin doit être un nombre entier de -180 à 180",
     de: "startOffsetMin muss eine ganze Zahl von -180 bis 180 sein",
+    es: "startOffsetMin tiene que ser un número entero de -180 a 180",
   },
   "Een schema op zonsopkomst of zonsondergang draait op de server en gaat niet naar de maaier.": {
     en: "A sunrise or sunset schedule runs on the server and is not sent to the mower.",
     fr: "Un planning au lever ou au coucher du soleil tourne sur le serveur et n'est pas envoyé à la tondeuse.",
     de: "Ein Zeitplan bei Sonnenaufgang oder Sonnenuntergang läuft auf dem Server und wird nicht an den Mäher gesendet.",
+    es: "Un horario al amanecer o al atardecer corre en el servidor y no se envía a la cortadora.",
   },
   "endTime moet HH:MM zijn": {
     en: "endTime must be HH:MM",
