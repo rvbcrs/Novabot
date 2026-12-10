@@ -1,6 +1,30 @@
 {
   "releases": [
     {
+      "version": "2026.1210.1215",
+      "date": "2026-12-10",
+      "sections": {
+        "dashboard": [
+          "Add Spanish translation",
+          "Mapping panel shows localization RUNNING as ready",
+          "Index.html is never cached and a missing bundle is a 404 (GH #172)"
+        ],
+        "admin": [
+          "Add Spanish translation",
+          "\"what the mower sees\" refuses stock firmware with a clear message"
+        ],
+        "firmware": [
+          "The WiFi watchdog switches a WPA3 (sae) profile to WPA2 (GH #185)"
+        ],
+        "server": [
+          "Start a schedule at sunrise or sunset",
+          "The server checks every patrol photo for people and animals (GH #165)",
+          "Checkpoints on a grid over the zone instead of along the border (GH #180)",
+          "Anchor on the saved dock, not the channel's first point"
+        ]
+      }
+    },
+    {
       "version": "2026.1113.1139",
       "date": "2026-11-13",
       "sections": {
@@ -202,16 +226,6 @@
           "Patrol schedules, server-run and allowed at night",
           "Every stop reaches a running patrol",
           "… plus 8 kleinere wijzigingen"
-        ]
-      }
-    },
-    {
-      "version": "2026.1013.2326",
-      "date": "2026-10-13",
-      "sections": {
-        "server": [
-          "The last zone can be deleted, dock channel and all",
-          "Judge a moved station by the RTK position, not the map position"
         ]
       }
     }
