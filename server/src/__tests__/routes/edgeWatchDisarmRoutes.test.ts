@@ -101,6 +101,10 @@ vi.mock('../../services/patrolService.js', async (importOriginal) => ({
 
 import { dashboardRouter } from '../../routes/dashboard.js';
 import { publishRawToDevice, publishToDevice, publishToTopic } from '../../mqtt/mapSync.js';
+import { deviceCache } from '../../mqtt/sensorData.js';
+import { clearFrameUnvalidated, markFrameUnvalidated } from '../../services/frameValidation.js';
+import { withMowerMapOperation } from '../../services/mowerMapOperation.js';
+import { cancelEdgeCuts, continueEdgeCuts } from '../../services/mowingService.js';
 import { startPatrol } from '../../services/patrolService.js';
 import {
   startScheduleRunner, stopScheduleRunner, __getPendingEdgeForTest, disarmEdgeWatch,
@@ -274,6 +278,54 @@ function armViaRunner(sn: string): void {
   startScheduleRunner();
   expect(__getPendingEdgeForTest().get(sn)?.scheduleId).toBe(`sched-${sn}`);
 }
+
+describe('dashboard navigation while the map is unavailable', () => {
+  const sn = 'ROUTE_MAP_GUARD';
+  const zones = ['map0', 'map1'];
+
+  beforeEach(() => {
+    deviceCache.set(sn, new Map([['sw_version', 'v6.0.2-custom-47']]));
+    armViaRunner(sn);
+    vi.mocked(publishToTopic).mockClear();
+  });
+
+  afterEach(() => {
+    clearFrameUnvalidated(sn);
+    cancelEdgeCuts(sn);
+    disarmEdgeWatch(sn, 'test cleanup');
+    stopScheduleRunner();
+    deviceCache.delete(sn);
+  });
+
+  it.each([
+    ['edge-cut', { zones, bladeHeight: 40 }],
+    ['navigate-to', { x: 1, y: 2 }],
+  ] as const)('refuses %s before changing the queue or edge watch', async (route, body) => {
+    const post = () => request(server).post(`/api/dashboard/${route}/${sn}`).send(body);
+    const refused = (reason: string) => post().expect(409, {
+      ok: false, reason, error: 'Finish the map or re-anchor procedure first.',
+    });
+    markFrameUnvalidated(sn);
+    await refused('frame_unvalidated');
+    clearFrameUnvalidated(sn);
+    await withMowerMapOperation(sn, async () => { await refused('map_operation_busy'); });
+
+    expect(continueEdgeCuts(sn)).toBe(false);
+    expect(publishToTopic).not.toHaveBeenCalled();
+    expect(__getPendingEdgeForTest().has(sn)).toBe(true);
+  });
+
+  it('accepts a multi-zone edge cut once the map is verified', async () => {
+    markFrameUnvalidated(sn);
+    clearFrameUnvalidated(sn);
+    await request(server).post(`/api/dashboard/edge-cut/${sn}`).send({ zones, bladeHeight: 40 })
+      .expect(200, { ok: true, zones });
+    expect(continueEdgeCuts(sn)).toBe(true);
+    expect(vi.mocked(publishToTopic).mock.calls).toEqual(zones.map(map => [
+      `novabot/extended/${sn}`, { mow_zone: { map, edge: true, bladeHeight: 40, cutterhigh: 2 } },
+    ]));
+  });
+});
 
 describe('rand-dag watcher disarm via dashboard-routes', () => {
   beforeEach(() => vi.clearAllMocks());
