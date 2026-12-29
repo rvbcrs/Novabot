@@ -463,7 +463,8 @@ export class ApiClient {
       if (res.status === 409 || res.status === 422) {
         let body: { reason?: string; msgKey?: string; error?: string } | null = null;
         try { body = JSON.parse(text); } catch { /* not JSON */ }
-        if (body?.reason === UNSUPPORTED_FIRMWARE_REASON || body?.reason === 'unsupported_mowing_area') {
+        if (body?.reason === UNSUPPORTED_FIRMWARE_REASON || body?.reason === 'unsupported_mowing_area'
+            || body?.reason === 'frame_unvalidated') {
           throw new ApiError(body.error || `HTTP ${res.status}: ${text}`, res.status, body.reason, body.msgKey);
         }
       }

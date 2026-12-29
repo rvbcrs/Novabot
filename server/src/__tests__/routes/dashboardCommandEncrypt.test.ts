@@ -13,7 +13,7 @@
 
 import express from 'express';
 import request from 'supertest';
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
 vi.mock('../../mqtt/broker.js', () => ({
   isDeviceOnline: vi.fn().mockReturnValue(true),
@@ -82,6 +82,9 @@ vi.mock('../../mqtt/sensorData.js', () => ({
   deviceCache: new Map<string, Map<string, string>>(),
 }));
 
+import {
+  clearFrameUnvalidated, clearMapInstallPending, markFrameUnvalidated, markMapInstallPending, setPendingReanchor,
+} from '../../services/frameValidation.js';
 import { dashboardRouter } from '../../routes/dashboard.js';
 import * as mapSync from '../../mqtt/mapSync.js';
 import { deviceCache } from '../../mqtt/sensorData.js';
@@ -255,5 +258,69 @@ describe('POST /api/dashboard/command/:sn: ending a running drive', () => {
     expect(mapSync.publishToDevice).not.toHaveBeenCalled();
     expect(mapSync.publishToExtended).toHaveBeenCalledWith(PLAIN_SN, { stop_mow_zone: {} });
     expect(firstCall(mapSync.publishToExtended)).toBeLessThan(firstCall(mapSync.publishRawToDevice));
+  });
+});
+
+describe('Dashboard Start while the map is unverified', () => {
+  beforeEach(() => {
+    deviceCache.set(LFI_SN, new Map([['sw_version', 'v6.0.2-custom-test']]));
+    markFrameUnvalidated(LFI_SN);
+  });
+
+  afterEach(() => {
+    clearFrameUnvalidated(LFI_SN);
+    clearMapInstallPending(LFI_SN);
+    setPendingReanchor(LFI_SN, null);
+    deviceCache.delete(LFI_SN);
+  });
+
+  const refusal = {
+    ok: false,
+    reason: 'frame_unvalidated',
+    error: 'Finish the map or re-anchor procedure first.',
+  };
+
+  it.each([
+    ['extended', { mow_zone: {} }],
+    ['command', { command: { start_navigation: {} } }],
+    ['command', { command: { start_run: {} } }],
+    ['command', { command: { start_run: {} }, encrypt: false }],
+    ['command', { command: { go_to_charge: {} } }],
+  ] as const)('rejects %s %j before acknowledging or publishing', async (route, body) => {
+    await request(server).post(`/api/dashboard/${route}/${LFI_SN}`).send(body).expect(409, refusal);
+    expect(mapSync.publishRawToDevice).not.toHaveBeenCalled();
+    expect(mapSync.publishToDevice).not.toHaveBeenCalled();
+    expect(mapSync.publishToTopic).not.toHaveBeenCalled();
+    expect(mapSync.publishToExtended).not.toHaveBeenCalled();
+  });
+
+  it.each(['stop_navigation', 'pause_navigation'])('keeps %s available', async key => {
+    await request(server).post(`/api/dashboard/command/${LFI_SN}`).send({ command: { [key]: {} } }).expect(200);
+    expect(mapSync.publishRawToDevice).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a zone Start once the map is verified', async () => {
+    clearFrameUnvalidated(LFI_SN);
+    const command = { mow_zone: {} };
+    await request(server).post(`/api/dashboard/extended/${LFI_SN}`).send(command).expect(200);
+    expect(mapSync.publishToTopic).toHaveBeenCalledExactlyOnceWith(`novabot/extended/${LFI_SN}`, command);
+  });
+
+  it('honours each pending state independently and only for the affected mower', async () => {
+    const start = (sn: string) => request(server).post(`/api/dashboard/command/${sn}`).send({ command: { start_run: {} } });
+    await start(PLAIN_SN).expect(200);
+    expect(mapSync.publishToDevice).toHaveBeenCalledTimes(1);
+
+    clearFrameUnvalidated(LFI_SN);
+    markMapInstallPending(LFI_SN);
+    await start(LFI_SN).expect(409, refusal);
+    clearMapInstallPending(LFI_SN);
+    setPendingReanchor(LFI_SN, 'pending');
+    await start(LFI_SN).expect(409, refusal);
+    expect(mapSync.publishRawToDevice).not.toHaveBeenCalled();
+
+    setPendingReanchor(LFI_SN, null);
+    await start(LFI_SN).expect(200);
+    expect(mapSync.publishRawToDevice).toHaveBeenCalledTimes(1);
   });
 });
