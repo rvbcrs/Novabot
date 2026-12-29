@@ -150,8 +150,9 @@ export const dashboardRouter = Router();
 
 // A mower map ZIP came in (pulled or not): refresh open maps.
 onMapUpload(sn => emitMapsChanged(sn));
-// Guard before database mutations, so an in-flight device operation sees one map set.
-dashboardRouter.use(['/maps/:sn', '/calibration/:sn'], (req, res, next) => {
+// Check before changing maps, queuing edge zones or disarming the edge watch.
+// The publisher drops blocked navigation too late to prevent those side effects.
+dashboardRouter.use(['/maps/:sn', '/calibration/:sn', '/edge-cut/:sn', '/navigate-to/:sn'], (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) { next(); return; }
   const { sn } = req.params;
   // Supervision pulses and stops are not map writes; their cycles hold the lease.
