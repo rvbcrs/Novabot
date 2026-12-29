@@ -29,7 +29,7 @@ import { disarmEdgeWatch, disarmEdgeWatchForSchedule, renderScheduleReason, isSc
 import { MAX_SUN_OFFSET_MIN } from '../services/sunTimes.js';
 import type { ScheduleRow as RepoScheduleRow } from '../db/repositories/schedules.js';
 import { stopDriveBeforeEnding, isDuplicateZoneStart } from '../services/edgeCutGuard.js';
-import { isFrameUnvalidated, getFrameRevision, markFrameUnvalidated, clearFrameUnvalidated, isMapInstallPending, getPendingReanchor, setPendingReanchor } from '../services/frameValidation.js';
+import { isFrameNavBlocked, isFrameUnvalidated, getFrameRevision, markFrameUnvalidated, clearFrameUnvalidated, isMapInstallPending, getPendingReanchor, setPendingReanchor } from '../services/frameValidation.js';
 import { softRestartBlockedReason, sendSoftRestart } from '../services/softRestart.js';
 import { verifyPinOnMower, pinVerifyMessage } from '../services/pinVerify.js';
 import { frameSnapshotSignature } from '../services/copyAlignment.js';
@@ -3488,6 +3488,15 @@ dashboardRouter.post('/reanchor/:sn', (req: Request, res: Response) => {
   res.json({ ok: true, cycleId: cycle.id });
 });
 
+// The phone can fall back from a zone request to a raw Start command.
+// Refuse both before publishing or acknowledging a blocked request.
+function rejectUnverifiedNavigation(sn: string, command: Record<string, unknown>, req: Request, res: Response): boolean {
+  if (!isFrameNavBlocked(sn, command)) return false;
+  const T = reqT(req);
+  res.status(409).json({ ok: false, reason: 'frame_unvalidated', error: T`Rond eerst de kaart- of herankerprocedure af.` });
+  return true;
+}
+
 dashboardRouter.post('/command/:sn', (req: Request, res: Response) => {
   const T = reqT(req);
   const { sn } = req.params;
@@ -3498,6 +3507,7 @@ dashboardRouter.post('/command/:sn', (req: Request, res: Response) => {
     return;
   }
 
+  if (rejectUnverifiedNavigation(sn, command, req, res)) return;
   const areaError = getMowingAreaError(command, {
     swVersion: mowerSwVersion(sn, deviceCache.get(sn)?.get('sw_version')),
   }, reqT(req));
@@ -4882,6 +4892,7 @@ dashboardRouter.post('/extended/:sn', (req: Request, res: Response) => {
     res.status(409).json({ ok: false, error: T`een patrouille start alleen via POST /api/dashboard/patrol/${sn}` });
     return;
   }
+  if (rejectUnverifiedNavigation(sn, command, req, res)) return;
   const areaError = getMowingAreaError(command, {
     swVersion: mowerSwVersion(sn, deviceCache.get(sn)?.get('sw_version')),
   }, reqT(req));

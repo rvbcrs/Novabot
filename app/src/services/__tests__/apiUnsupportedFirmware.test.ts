@@ -21,7 +21,27 @@ describe('ApiClient unsupported_firmware mapping', () => {
     expect((caught as Error).message).toBe(message);
     expect(isUnsupportedFirmwareError(caught)).toBe(false);
   });
+
+  it.each(['zone', 'classic'])('shows the map refusal for %s Start without triggering a firmware fallback', async mode => {
+    const message = 'Finish the map or re-anchor procedure first.';
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({
+      ok: false, reason: 'frame_unvalidated', error: message,
+    }), { status: 409 }));
+
+    const api = new ApiClient('https://example.invalid');
+    const start = mode === 'zone'
+      ? api.mowZone('SN', { map: 'map0', cutterhigh: 50 })
+      : api.sendCommand('SN', { start_run: {} });
+    const error = await start.catch((err: unknown) => err);
+    if (!(error instanceof ApiError)) throw new Error('Expected an ApiError');
+    expect(error.status).toBe(409);
+    expect(error.reason).toBe('frame_unvalidated');
+    expect(error.message).toBe(message);
+    expect(isUnsupportedFirmwareError(error)).toBe(false);
+  });
+
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
