@@ -15,6 +15,9 @@ ID = '12345678-1234-1234-1234-123456789abc'
 PROTOCOL = 'dock-measurement-motion-v4'
 GOAL = '/auto_charging'
 CANCEL = '/auto_charging/_action/cancel_goal'
+# /aruco/pose is measured from base_link: a docked mower still reads its own
+# base_link_to_front (0.47 m) plus a last centimetre to the pattern.
+DOCKED_MARKER_FORWARD = .48
 
 
 class MotionTest(unittest.TestCase):
@@ -72,7 +75,7 @@ class MotionTest(unittest.TestCase):
         if charge_pose == 'auto': charge_pose = {'x': 0., 'y': 0., 'yaw': 0.} if action == 'dock' else None
         if distance is None: distance = (1. if from_dock else .2) if action == 'reverse' else 0
         sim = types.SimpleNamespace(now=100., next_map=100., x=start[0], y=start[1], yaw=start[2], velocity=0., homing=False, native_done=False, native_code=None, detector=False, calls=[], goals=[], published=[], lights=[], destroyed=False, service_fault_at=float('inf'),
-                                    coast_until=0., coast_speed=0., docked_at=None, detector_at=None)
+                                    coast_until=0., coast_speed=0., docked_at=None, detector_at=None, creeping_at=None, cancelled_at=None)
         subscriptions = {}
         state = {'created': 100., 'heartbeat': 100., 'cancelled': False, 'used': False}
         c._DOCK_MOTIONS[ID] = state
@@ -91,7 +94,7 @@ class MotionTest(unittest.TestCase):
             def wait_for_service(self, **kw): return True
             def call_async(self, req):
                 sim.calls.append(self.name)
-                if self.name == CANCEL: sim.homing = False
+                if self.name == CANCEL: sim.homing = False; sim.cancelled_at = sim.now
                 if self.name == '/enable_aruco_localization':
                     sim.detector = req.data
                     if req.data: sim.detector_at = sim.now
@@ -150,6 +153,11 @@ class MotionTest(unittest.TestCase):
                     speed = -.03
                 if failure == 'coast' and sim.now < sim.coast_until:
                     speed = sim.coast_speed
+                # The native final align creeps in 2 mm steps: contact came 5.4 and
+                # 7.1 s after the last pattern pose (LFIN2231000563, 2026-12-29).
+                if sim.homing and sim.x > -.05 and failure in ('slow-contact', 'stuck-near-dock'):
+                    speed = .04 / 7 if failure == 'slow-contact' else 0.
+                    sim.creeping_at = sim.creeping_at or sim.now
                 if failure != 'stalled': sim.x = min(0., sim.x + speed * .05)
                 if sim.x == 0 and sim.homing:
                     sim.homing = False; speed = 0
@@ -191,7 +199,8 @@ class MotionTest(unittest.TestCase):
                 if (failure == 'late-status' and 102 <= sim.now < 104) or (failure == 'lost-status' and 102 <= sim.now < 105.2):
                     values.pop('/robot_decision/robot_status')
                 pattern_gap = ((failure == 'pattern-gap' and 103 <= sim.now < 104.5) or
-                               (failure == 'final-gap' and sim.x > -.15))
+                               (failure == 'final-gap' and sim.x > -.15) or
+                               sim.creeping_at is not None)
                 if sim.detector and failure != 'missing-pattern' and not pattern_gap and not (failure in ('pattern-lost', 'cancel-refused') and sim.now > 104):
                     # A native lateral correction swings the pattern to the side for a moment.
                     lateral = {'native-correction': .5, 'native-overcorrection': .7}.get(failure, 0.) if 103 <= sim.now < 104 else 0.
@@ -199,7 +208,7 @@ class MotionTest(unittest.TestCase):
                     if failure == 'stale-pattern' or (failure == 'stale-pattern-first' and sim.now < sim.detector_at + .5):
                         old_ns = stamp_ns - 2 * 10**9
                         header['stamp'] = {'sec': old_ns // 10**9, 'nanosec': old_ns % 10**9}
-                    values['/aruco/pose'] = {'header': header, 'pose': {'position': {'x': -(2.5 if failure == 'distant-pattern' else .1 - sim.x), 'y': -lateral, 'z': -.15}, 'orientation': {'x': 0., 'y': 0., 'z': 0., 'w': 1.}}}
+                    values['/aruco/pose'] = {'header': header, 'pose': {'position': {'x': -(2.5 if failure == 'distant-pattern' else DOCKED_MARKER_FORWARD - sim.x), 'y': -lateral, 'z': -.15}, 'orientation': {'x': 0., 'y': 0., 'z': 0., 'w': 1.}}}
                 if failure == 'manual' and sim.now > 103: values['/cloud_move_cmd'] = {}
                 if failure == 'stale' and sim.now > 103: values.pop('/robot_combination_localization/odom')
                 if sim.now < sim.next_map:
@@ -384,6 +393,21 @@ class MotionTest(unittest.TestCase):
                 self.assertFalse(results)
                 self.assertFalse(sim.homing)
                 self.assertIn(CANCEL, sim.calls)
+
+    def test_final_creep_out_of_the_cameras_view_may_reach_contact(self):
+        # Two live returns were cancelled as "dock pattern lost" 3.4 and 5.1 s
+        # before the battery reported charging (LFIN2231000563, 2026-12-29).
+        for recovery in (False, True):
+            with self.subTest(recovery=recovery):
+                sim, results = self.run_motion('dock', 'slow-contact', recovery=recovery)
+                self.assertTrue(results and results[0]['docked'], getattr(sim, 'error', None))
+                self.assertNotIn(CANCEL, sim.calls)
+
+    def test_final_creep_without_contact_is_still_cancelled(self):
+        sim, results = self.run_motion('dock', 'stuck-near-dock')
+        self.assertFalse(results)
+        self.assertFalse(sim.homing)
+        self.assertLessEqual(sim.cancelled_at - sim.creeping_at, 11)
 
     def test_charge_stop_belongs_to_contact_seen_just_before_or_after(self):
         # chassis_incident (every 2 s) and robot_status (2 Hz) report one

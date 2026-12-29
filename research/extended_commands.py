@@ -5575,12 +5575,18 @@ def _dock_motion_chassis_ok(data, allow_charge_stop=False):
 # - age 2.0 s: covers a correction turn hiding the pattern, which is at most
 #   0.4 m of odometry-guided travel at the native 0.2 m/s, well inside the
 #   1.6 m bound around the dock pose that guard() keeps enforcing.
-# - age 4.0 s within 30 cm of the pattern, where it can disappear: the final
-#   align creeps in 2 mm steps and waits 1.5 s to reconfirm charge ("wait
-#   1500ms and reconfirm charge status"), and contact then still has to reach
-#   robot_status (2 Hz). The dock itself bounds any movement there.
+# - age 10 s once the mower's front is within 20 cm of the pattern, where it
+#   leaves the camera's view: the final align creeps in 2 mm steps and waits
+#   1.5 s to reconfirm charge ("wait 1500ms and reconfirm charge status"), and
+#   contact then still has to reach robot_status (2 Hz). Contact came 5.4 and
+#   7.1 s after the last pattern pose, last seen at 0.50-0.52 m
+#   (LFIN2231000563, 2026-12-29). The dock itself bounds any movement there.
+# /aruco/pose is measured from base_link, 0.47 m behind the front
+# (base_link_to_front), so a docked mower still reads about 0.48 m. The native
+# second align, where the mower can still swing off the axis, aims for 0.93 m.
 _DOCK_MARKER_LATERAL = .60
-_DOCK_MARKER_MAX_AGE, _DOCK_MARKER_NEAR_AGE = 2., 4.
+_DOCK_MARKER_MAX_AGE, _DOCK_MARKER_NEAR_AGE = 2., 10.
+_DOCK_MARKER_NEAR = .47 + .20
 # robot_status is 2 Hz; 1.5 s stopped dock motions on a few late messages
 # (GH #158). Same allowance as the 1 Hz localisation status.
 _DOCK_ROBOT_STATUS_MAX_AGE = 2.5
@@ -5978,9 +5984,9 @@ def handle_dock_measurement_move(params, respond):
                     native_finished_at = native_finished_at or time.monotonic()
                     if time.monotonic() - native_finished_at > 5:
                         raise ValueError("visual docking ended without charging contact (native code %s)" % native_code)
-                # The pattern can disappear in the final 15 cm; allow only a
+                # The pattern can disappear in the final stretch; allow only a
                 # short final contact attempt there, never a blind search.
-                max_age = _DOCK_MARKER_NEAR_AGE if last_marker_forward < .3 else _DOCK_MARKER_MAX_AGE
+                max_age = _DOCK_MARKER_NEAR_AGE if last_marker_forward < _DOCK_MARKER_NEAR else _DOCK_MARKER_MAX_AGE
                 marker = read("/aruco/pose", max_age)
                 if not 0 <= time.time() - _marker_stamp(marker) <= max_age:
                     raise ValueError("dock pattern lost")
