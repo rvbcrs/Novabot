@@ -9,6 +9,12 @@ describe('generateFiles', () => {
     expect(g.composeYml).toContain('image: rvbcrs/opennova:latest');
     expect(g.composeYml).toContain('network_mode: host');
     expect(g.composeYml).toContain('TARGET_IP: ${TARGET_IP');
+    // The helper advertises and updates; only it gets the Docker socket.
+    const [main, helper] = g.composeYml.split('  opennova-mdns:\n');
+    expect(main).not.toContain('docker.sock');
+    expect(main).toContain('ENABLE_MDNS: "false"');
+    expect(helper).toContain('- /var/run/docker.sock:/var/run/docker.sock');
+    for (const part of [main, helper]) expect(part).toContain('- updater:/run/opennova');
   });
 
   it('opennova-app path does NOT enable DNS; novabot-app path DOES', () => {

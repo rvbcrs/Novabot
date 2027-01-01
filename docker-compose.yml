@@ -57,20 +57,28 @@ services:
       # OTA_BASE_URL: http://192.168.1.50:8080
     volumes:
       - ./data:/data
-      # "Update now" button in the dashboard: lets the server pull its new
-      # image and restart itself. This gives the container control over Docker
-      # on this machine. If that is not what you want, put a # in front of the
-      # line below and update from the terminal instead.
-      - /var/run/docker.sock:/var/run/docker.sock
+      - updater:/run/opennova         # how the server asks the helper below for an update
 
-  # Advertises opennova.local on your LAN so mowers with custom firmware find
-  # the server by name. Nothing to configure. On Docker Desktop it exits by
-  # itself (see the wiki, "Where will it run?").
+  # Helper with two jobs, nothing to configure. It advertises opennova.local on
+  # your LAN so mowers with custom firmware find the server by name (not on
+  # Docker Desktop, see the wiki, "Where will it run?"), and it installs
+  # updates when you press "Update now" in the dashboard.
   opennova-mdns:
     image: rvbcrs/opennova:latest
     container_name: opennova-mdns
-    restart: on-failure
+    restart: unless-stopped
     network_mode: host
     environment:
       MDNS_ONLY: "true"
       TZ: Europe/Amsterdam
+    volumes:
+      # "Update now" in the dashboard: this helper pulls the new image and
+      # restarts OpenNova. The Docker socket gives it control over Docker on
+      # this machine, which is why it is here and not in the server above. Not
+      # what you want? Put a # in front of this line and update from the
+      # terminal instead.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - updater:/run/opennova
+
+volumes:
+  updater:

@@ -28,7 +28,7 @@
     "updating": "Aktualisierung läuft… der Server startet neu; diese Seite lädt neu, sobald die neue Version antwortet.",
     "slow": "Die Aktualisierung dauert länger als erwartet. Laden Sie diese Seite in einer Minute neu oder prüfen Sie den Container auf Ihrem Host.",
     "failed": "Die Aktualisierung wurde nicht gestartet",
-    "enableButton": "Um über diese Schaltfläche zu aktualisieren, fügen Sie dem opennova-Dienst in docker-compose.yml den Docker-Socket hinzu: - /var/run/docker.sock:/var/run/docker.sock (damit erhält der Container die Kontrolle über Docker auf diesem Rechner)."
+    "enableButton": "Um stattdessen hier per Schaltfläche zu aktualisieren, braucht Ihre docker-compose.yml einige zusätzliche Zeilen. Sie stehen auf wiki.ramonvanbruggen.nl/guide/docker unter 'Updating from the dashboard'."
   },
   "header": {
     "dashboard": "Dashboard",

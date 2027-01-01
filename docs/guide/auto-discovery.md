@@ -83,8 +83,8 @@ docker logs opennova-mdns
 ```
 
 Running the main container with `network_mode: host` and no helper
-(`docker-compose.linux.yml`, the Raspberry Pi installer)? Then it
-advertises itself:
+(`docker-compose.linux.yml` or the Raspberry Pi installer from before January
+2027)? Then it advertises itself:
 
 ```bash
 docker logs opennova | grep MDNS
@@ -114,7 +114,7 @@ under that service, not under `opennova`:
 |----------|---------|---------|
 | `ENABLE_MDNS` | `true` | Advertiser in the main container. The standard compose sets `false`, because `opennova-mdns` advertises instead |
 | `MDNS_SIDECAR` | — | `true` on the main container tells the diagnosis that `opennova-mdns` does the advertising |
-| `MDNS_ONLY` | — | `true` turns a container into the mDNS helper and nothing else (set on `opennova-mdns`) |
+| `MDNS_ONLY` | — | `true` turns a container into the `opennova-mdns` helper: mDNS, and [updates](docker.md#updating-from-the-dashboard) when it has the Docker socket |
 | `MDNS_HOSTNAMES` | `opennova.local,opennovabot.local` | Hostnames to advertise |
 | `MDNS_TTL` | `120` | A-record TTL in seconds |
 

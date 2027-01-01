@@ -44,6 +44,10 @@ services:
       # Your server's LAN IP (for firmware download URLs, TLS cert SAN + DNS)
       TARGET_IP: ${TARGET_IP:?TARGET_IP must be set — your LAN IP}
 
+      # mDNS is done by opennova-mdns below
+      ENABLE_MDNS: "false"
+      MDNS_SIDECAR: "true"
+
       # Proxy mode: 'local' (default) serves Novabot endpoints locally;
       # 'cloud' forwards every HTTP request to app.lfibot.com (debug).
       PROXY_MODE: ${PROXY_MODE:-local}
@@ -82,8 +86,29 @@ services:
       LOW_BATTERY_THRESHOLD: ${LOW_BATTERY_THRESHOLD:-20}
     volumes:
       - ./data:/data
-      # "Update now" button in the dashboard: lets the server pull its new
-      # image and restart itself. This gives the container control over Docker
-      # on this machine. If that is not what you want, put a # in front of the
-      # line below and update from the terminal instead.
+      - updater:/run/opennova         # how the server asks the helper below for an update
+
+  # Helper with two jobs: it advertises opennova.local on your LAN so mowers
+  # find the server by name, and it installs updates when you press "Update
+  # now" in the dashboard.
+  opennova-mdns:
+    image: rvbcrs/opennova:latest
+    container_name: opennova-mdns
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      MDNS_ONLY: "true"
+      TZ: ${TZ:-Europe/Amsterdam}
+      TARGET_IP: ${TARGET_IP}
+      PORT: 80                    # the server's HTTP port, announced to the mower
+    volumes:
+      # "Update now" in the dashboard: this helper pulls the new image and
+      # restarts OpenNova. The Docker socket gives it control over Docker on
+      # this machine, which is why it is here and not in the server above. Not
+      # what you want? Put a # in front of this line and update from the
+      # terminal instead.
       - /var/run/docker.sock:/var/run/docker.sock
+      - updater:/run/opennova
+
+volumes:
+  updater:

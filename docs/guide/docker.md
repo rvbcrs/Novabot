@@ -41,8 +41,8 @@ Pick your situation. It decides everything below.
 
     Works, with one limitation: Docker Desktop runs containers inside a VM, and
     nothing inside that VM can be discovered by mDNS on your LAN. The compose
-    below still works unchanged (the mDNS helper notices the VM and exits
-    quietly); your mower reaches the server through the [DNS redirect](dns-setup.md)
+    below still works unchanged (the helper notices the VM and only does
+    the updates there); your mower reaches the server through the [DNS redirect](dns-setup.md)
     instead, which you need for the stock app anyway. A Mac also has to stay
     on and awake for the mower to keep working.
 
@@ -256,7 +256,7 @@ Everything is set through `environment:` in the compose file.
 |---|---|---|
 | `ENABLE_MDNS` | `true` | Advertise `opennova.local` from this container. Set to `false` when `opennova-mdns` runs; inside a bridged container the advertiser only ever hears itself. |
 | `MDNS_SIDECAR` | — | `true` tells the diagnosis that `opennova-mdns` does the advertising. |
-| `MDNS_ONLY` | — | `true` turns a container into the mDNS helper and nothing else. |
+| `MDNS_ONLY` | — | `true` turns a container into the `opennova-mdns` helper: mDNS, and updates when it has the Docker socket. |
 | `MDNS_HOSTNAMES` | `opennova.local,opennovabot.local` | Names to advertise. |
 
 ### Built-in DNS
@@ -310,16 +310,15 @@ See [Notifications & Push](notifications.md).
 ## Advanced: host networking
 
 `docker-compose.linux.yml` in the repository runs the main container with
-`network_mode: host` instead of a bridge. You do not need it for mDNS any more;
-`opennova-mdns` covers that. What it still gives you:
+`network_mode: host` instead of a bridge. You do not need it for mDNS;
+`opennova-mdns` covers that in both files. What it still gives you:
 
 - the mower's real IP in the server logs and the device registry (on a bridge
   the server sees docker's gateway instead),
 - direct access to the mower's camera stream without a proxy hop.
 
 The price: ports 80, 443 and 1883 must be free on the host, so it rarely fits
-on a NAS. Use it on a Raspberry Pi or a dedicated box, and then leave
-`opennova-mdns` out; the main container advertises itself.
+on a NAS. Use it on a Raspberry Pi or a dedicated box.
 
 ## Ports and firewall
 
@@ -377,30 +376,53 @@ docker compose logs -f --tail 50
 ### Updating from the dashboard
 
 When Docker Hub has a newer version, the dashboard shows a banner with
-**Update now**. The button needs the Docker socket in the `opennova` service.
-New installs have it: the line is in the example compose file. Did you install
-before January 2027? Then add it to your own compose file:
+**Update now**. The `opennova-mdns` helper does the work. New installs have
+everything for it. Did you install before January 2027? Then the banner only
+shows the terminal commands, until you change your own compose file once:
 
-```yaml
+1. Update from the terminal first, as above: the button needs a version from
+   January 2027 or later.
+2. In the `opennova` service, add the second line under `volumes:`
+
+    ```yaml
+        volumes:
+          - ./data:/data
+          - updater:/run/opennova
+    ```
+
+3. In the `opennova-mdns` service, set the restart line and add the volumes. At
+   the very end of the file, against the left margin, name the shared volume:
+
+    ```yaml
+        restart: unless-stopped
+        volumes:
+          - /var/run/docker.sock:/var/run/docker.sock
+          - updater:/run/opennova
+
     volumes:
-      - ./data:/data
-      - /var/run/docker.sock:/var/run/docker.sock
-```
+      updater:
+    ```
 
-Then `docker compose up -d` once. With `docker-compose.linux.yml`, keep
-`TARGET_IP` in a `.env` file next to it: the button runs compose again and does
-not see a value you typed on the command line.
+4. Run `docker compose up -d`.
 
-The server starts a short-lived `docker:cli` helper that runs `docker compose pull`
-and `docker compose up -d` for the OpenNova services in your compose project,
-with your own compose file, so your settings stay as they are. Other services
-in the same project are not touched. The server is away for about a minute and
-the page reloads when the new version answers. A mower that is mowing carries
-on; the dashboard warns you first.
+With `docker-compose.linux.yml`, keep `TARGET_IP` in a `.env` file next to it:
+the button runs compose again and does not see a value you typed on the command
+line.
 
-The socket gives the container control over Docker on the host. If you do not
-want that, remove the line and update from the terminal. The button only
-works for a compose install; a plain `docker run` keeps the terminal
+The helper starts a short-lived `docker:cli` container that runs `docker compose
+pull` and `docker compose up -d` for the OpenNova services in your compose
+project, with your own compose file, so your settings stay as they are. Other
+services in the same project are not touched. The server is away for about a
+minute and the page reloads when the new version answers. A mower that is mowing
+carries on; the dashboard warns you first.
+
+The Docker socket gives a container control over Docker on the host. That is why
+only the helper has it: it has no web page and no login, and the server can ask
+it for this one update and nothing else. If you do not want it at all, remove
+the socket line and update from the terminal. An older setup with the socket in
+the `opennova` service keeps working, but there the server itself, Remote
+Support included, controls Docker; moving the line to the helper is safer. The
+button only works for a compose install; a plain `docker run` keeps the terminal
 instructions.
 
 ## Troubleshooting
@@ -416,8 +438,8 @@ or another DNS server on the host (free it, see
 rewrite).
 
 **`opennova-mdns` keeps restarting.** `docker logs opennova-mdns`. If it says
-the image predates the sidecar, pull again. On Docker Desktop it exits once and
-stays stopped; that is intended.
+the image predates the sidecar, pull again. With `restart: on-failure` from an
+older compose file it also stays stopped after a reboot; use `unless-stopped`.
 
 **The mower does not connect.** In this order: does `mqtt.lfibot.com` resolve
 to `TARGET_IP` from another device on the LAN; is 1883 reachable

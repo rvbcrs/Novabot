@@ -28,7 +28,7 @@
     "updating": "Actualizando… el servidor se reinicia; esta página se recarga cuando responda la nueva versión.",
     "slow": "La actualización está tardando más de lo esperado. Recargá esta página en un minuto o revisá el contenedor en tu host.",
     "failed": "No se pudo iniciar la actualización",
-    "enableButton": "Para actualizar desde este botón, agregá el socket de Docker al servicio opennova en docker-compose.yml: - /var/run/docker.sock:/var/run/docker.sock (le da al contenedor control sobre Docker en esta máquina)."
+    "enableButton": "Para actualizar con un botón desde acá, tu docker-compose.yml necesita unas líneas más. Están en wiki.ramonvanbruggen.nl/guide/docker, en 'Updating from the dashboard'."
   },
   "header": {
     "dashboard": "Panel",

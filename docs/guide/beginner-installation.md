@@ -256,7 +256,8 @@ Save in nano:
 
 !!! note "What is opennova-mdns?"
     A second, tiny container that lets a mower on custom firmware find the Pi
-    by name. It needs no settings. You can ignore it; it takes care of itself.
+    by name, and that installs updates when you press **Update now** in the
+    dashboard. It needs no settings. You can ignore it; it takes care of itself.
 
 ## Step 9: Start OpenNova
 

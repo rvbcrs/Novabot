@@ -28,7 +28,7 @@
     "updating": "Bezig met updaten… de server herstart; deze pagina herlaadt als de nieuwe versie antwoordt.",
     "slow": "De update duurt langer dan verwacht. Herlaad deze pagina over een minuut, of kijk naar de container op je host.",
     "failed": "De update is niet gestart",
-    "enableButton": "Wil je vanaf deze knop updaten, voeg dan de Docker-socket toe aan de opennova-service in docker-compose.yml: - /var/run/docker.sock:/var/run/docker.sock (daarmee krijgt de container zeggenschap over Docker op deze machine)."
+    "enableButton": "Wil je vanaf hier met een knop updaten, dan heeft je docker-compose.yml een paar extra regels nodig. Ze staan op wiki.ramonvanbruggen.nl/guide/docker, onder 'Updating from the dashboard'."
   },
   "header": {
     "dashboard": "Dashboard",

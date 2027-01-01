@@ -5,7 +5,8 @@ PORT="${PORT:-80}"
 TARGET_IP="${TARGET_IP:-0.0.0.0}"
 
 # ── mDNS sidecar ─────────────────────────────────────────────────────────────
-# Same image, host network, advertises opennova.local and nothing else. See
+# Same image, host network: advertises opennova.local, and updates OpenNova when
+# it has the Docker socket. See
 # server/src/mdnsOnly.ts for why a bridged container cannot do this itself.
 if [ "${MDNS_ONLY}" = "true" ]; then
   echo "=== OpenNova mDNS sidecar ==="

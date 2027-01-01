@@ -155,11 +155,32 @@ function composeYml(cfg: InstallerConfig): string {
       FIRMWARE_PATH: /data/firmware
       ENABLE_TLS: "true"
       ENABLE_DASHBOARD: "true"
-      ENABLE_MDNS: "true"
+      ENABLE_MDNS: "false"
+      MDNS_SIDECAR: "true"
       TARGET_IP: \${TARGET_IP:?set TARGET_IP}
       RENDER_BASE_URL: "http://\${TARGET_IP}"
 ${dns}    volumes:
       - ./data:/data
+      - updater:/run/opennova
+
+  # Advertises opennova.local and installs updates from the dashboard. Only this
+  # helper gets the Docker socket, not the server.
+  opennova-mdns:
+    image: rvbcrs/opennova:latest
+    container_name: opennova-mdns
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      MDNS_ONLY: "true"
+      TZ: \${TZ:-${sanitizeTimezone(cfg.timezone)}}
+      TARGET_IP: \${TARGET_IP}
+      PORT: 80
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - updater:/run/opennova
+
+volumes:
+  updater:
 `;
 }
 

@@ -233,8 +233,8 @@ dashboardRouter.get('/server-update', async (req: Request, res: Response) => {
   const T = reqT(req);
   try {
     const { checkServerUpdate } = await import('./adminStatus.js');
-    const { selfUpdateStatus } = await import('../services/selfUpdate.js');
-    res.json({ ...await checkServerUpdate(), selfUpdate: await selfUpdateStatus(), mowing: mowersAtWork() });
+    const { updateStatus } = await import('../services/updaterClient.js');
+    res.json({ ...await checkServerUpdate(), selfUpdate: await updateStatus(), mowing: mowersAtWork() });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : T`Updatecontrole mislukt` });
   }
@@ -271,10 +271,11 @@ function mowersAtWork(): string[] {
 }
 
 // POST /api/dashboard/server-update/apply — "Update now": a helper container
-// pulls the new image and recreates the OpenNova services (services/selfUpdate.ts).
+// pulls the new image and recreates the OpenNova services. The opennova-mdns
+// sidecar starts it, it holds the Docker socket (services/updaterClient.ts).
 dashboardRouter.post('/server-update/apply', async (_req: Request, res: Response) => {
-  const { startSelfUpdate } = await import('../services/selfUpdate.js');
-  const result = await startSelfUpdate();
+  const { applyUpdate } = await import('../services/updaterClient.js');
+  const result = await applyUpdate();
   res.status(result.ok ? 200 : 409).json(result);
 });
 

@@ -137,7 +137,7 @@ try { fs.mkdirSync(walkerBundlesDir, { recursive: true }); } catch { /* ignore â
 
 
 import { SERVER_VERSION } from '../services/serverVersion.js';
-import { runningImage } from '../services/selfUpdate.js';
+import { serverImage } from '../services/updaterClient.js';
 import { normalizeBundleGeometry } from '../services/portableSnapshot.js';
 import { preparePortableImport } from '../services/portableImport.js';
 import { withMowerMapOperation, isMapOperationCommandBlocked, readMowerMapSnapshot } from '../services/mowerMapOperation.js';
@@ -1079,7 +1079,7 @@ export interface ServerUpdateDeps {
   runningImage: () => Promise<{ tag: string; digest: string | null } | null>;
 }
 
-const realUpdateDeps: ServerUpdateDeps = { fetchJson, runningImage };
+const realUpdateDeps: ServerUpdateDeps = { fetchJson, runningImage: () => serverImage() };
 
 /**
  * Is a newer rvbcrs/opennova image published on Docker Hub? A server running

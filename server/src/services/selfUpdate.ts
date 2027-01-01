@@ -8,11 +8,13 @@
  * removes itself afterwards. Compose recreates the container with the new
  * image and exactly the old settings.
  *
- * It needs /var/run/docker.sock mounted into this container, which gives
- * control over Docker on the host. The compose files mount it by default since
- * January 2027; older installs add the line themselves. Without the mount, or
- * for an install that is not a compose project, the dashboard keeps its
- * terminal instructions.
+ * It needs /var/run/docker.sock mounted into the container this runs in, which
+ * gives control over Docker on the host. So it runs in the opennova-mdns
+ * sidecar (updaterServer.ts), not in the server that faces the network and
+ * runs Remote Support; the server asks for it through updaterClient.ts. An
+ * older install with the socket in the main container still works there.
+ * Without the mount, or for an install that is not a compose project, the
+ * dashboard keeps its terminal instructions.
  * Only services running an rvbcrs/opennova image are touched, never other
  * services that share the project.
  */
@@ -31,11 +33,11 @@ const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$/;
 
 export type DockerCall = (method: string, path: string, body?: unknown) => Promise<unknown>;
 
-/** Docker Engine API over the unix socket, JSON in and out. */
-export const dockerRequest: DockerCall = (method, apiPath, body) => new Promise((resolve, reject) => {
+/** HTTP over a unix socket, JSON in and out: the Docker Engine API, and the sidecar. */
+export const unixRequest = (socketPath: string, timeoutMs: number): DockerCall => (method, apiPath, body) => new Promise((resolve, reject) => {
   const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
   const req = http.request({
-    socketPath: DOCKER_SOCKET, path: apiPath, method,
+    socketPath, path: apiPath, method,
     headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {},
   }, res => {
     const chunks: Buffer[] = [];
@@ -51,10 +53,12 @@ export const dockerRequest: DockerCall = (method, apiPath, body) => new Promise(
     });
   });
   req.on('error', reject);
-  req.setTimeout(300_000, () => req.destroy(new Error('docker request timed out')));
+  req.setTimeout(timeoutMs, () => req.destroy(new Error('docker request timed out')));
   if (payload) req.write(payload);
   req.end();
 });
+
+export const dockerRequest = unixRequest(DOCKER_SOCKET, 300_000);
 
 export interface SelfUpdateDeps {
   docker: DockerCall;
@@ -149,6 +153,19 @@ async function repoDigest(d: SelfUpdateDeps, imageId: string | undefined): Promi
   }
 }
 
+/** The project's OpenNova container that is not `own`; `own` when there is none. */
+async function serverContainerId(d: SelfUpdateDeps, own: string): Promise<string> {
+  const self = await d.docker('GET', `/containers/${own}/json`) as { Config?: { Labels?: Record<string, string> } };
+  const project = self.Config?.Labels?.['com.docker.compose.project'];
+  if (!project) return own;
+  const filters = encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${project}`] }));
+  const containers = await d.docker('GET', `/containers/json?filters=${filters}`) as Array<{ Id?: string; Image?: string; ImageID?: string }>;
+  for (const c of containers) {
+    if (c.Id && c.Id !== own && await openNovaRef(d, c.Image, c.ImageID)) return c.Id;
+  }
+  return own;
+}
+
 /**
  * The image this server runs: the tag from the name its container was started
  * with, the digest from the image the container was created from. The digest is
@@ -156,12 +173,15 @@ async function repoDigest(d: SelfUpdateDeps, imageId: string | undefined): Promi
  * the name already points at the new image while this container still runs the
  * old one. Null when Docker cannot be asked (no socket, unknown container, API
  * error): the cases where selfUpdateStatus reports "unavailable".
+ * The sidecar asks for 'server': the other OpenNova container of its project,
+ * which can run another tag than the sidecar itself.
  */
-export async function runningImage(d: SelfUpdateDeps = realDeps): Promise<{ tag: string; digest: string | null } | null> {
+export async function runningImage(d: SelfUpdateDeps = realDeps, of: 'self' | 'server' = 'self'): Promise<{ tag: string; digest: string | null } | null> {
   try {
     if (!d.socketExists()) return null;
-    const id = ownContainerId(d.mountinfo(), d.hostname());
-    if (!id) return null;
+    const own = ownContainerId(d.mountinfo(), d.hostname());
+    if (!own) return null;
+    const id = of === 'server' ? await serverContainerId(d, own) : own;
     const self = await d.docker('GET', `/containers/${id}/json`) as { Image?: string; Config?: { Image?: string } };
     // Created from an image id (Container Studio): the tag comes from the image.
     const created = self.Config?.Image;
