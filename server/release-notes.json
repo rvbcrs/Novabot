@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "2027.0101.0759",
+      "date": "2027-01-01",
+      "sections": {
+        "firmware": [
+          "The dock measurement no longer cancels a docking seconds before contact (Novabot-ckl1)"
+        ],
+        "server": [
+          "The check drive after an origin write starts with unaligned localization (Novabot-3h8j)"
+        ]
+      }
+    },
+    {
       "version": "2026.1210.1222",
       "date": "2026-12-10",
       "sections": {
@@ -162,20 +174,6 @@
           "No warning below 15 cm, a fault from 30 cm (Novabot-djwv)",
           "A failed edit apply no longer deadlocks Re-sync and re-anchor (Novabot-pkcv)",
           "The mower reports its own LAN address; Docker's gateway is never the mower (Novabot-xal2)"
-        ]
-      }
-    },
-    {
-      "version": "2026.1020.1052",
-      "date": "2026-10-20",
-      "sections": {
-        "dashboard": [
-          "The map tool-bar uses the map's full width and drops its labels on a narrow map",
-          "The firmware banner asks again as soon as the mower reports a new version",
-          "Night patrol in What's new, with a video and a Try it that opens the patrol panel"
-        ],
-        "server": [
-          "Detection alerts every round or once a night per checkpoint"
         ]
       }
     }
