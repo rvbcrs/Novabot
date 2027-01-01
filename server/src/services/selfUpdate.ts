@@ -8,9 +8,11 @@
  * removes itself afterwards. Compose recreates the container with the new
  * image and exactly the old settings.
  *
- * Opt-in: it needs /var/run/docker.sock mounted into this container, which
- * gives control over Docker on the host. Without the mount, or for an install
- * that is not a compose project, the dashboard keeps its terminal instructions.
+ * It needs /var/run/docker.sock mounted into this container, which gives
+ * control over Docker on the host. The compose files mount it by default since
+ * January 2027; older installs add the line themselves. Without the mount, or
+ * for an install that is not a compose project, the dashboard keeps its
+ * terminal instructions.
  * Only services running an rvbcrs/opennova image are touched, never other
  * services that share the project.
  */

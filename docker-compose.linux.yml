@@ -6,7 +6,11 @@
 #   - de camera-proxy direct met de mower kan praten
 #
 # Quick start:
-#   TARGET_IP=192.168.0.222 docker compose -f docker-compose.linux.yml up -d
+#   echo "TARGET_IP=192.168.0.222" >> .env
+#   docker compose -f docker-compose.linux.yml up -d
+#
+# Keep TARGET_IP in .env, not on the command line: the "Update now" button in
+# the dashboard runs compose again and only finds it there.
 #
 # Poorten (80, 443, 1883, 5353/udp, optioneel 53/udp) worden direct op de
 # host gebonden — zorg dat deze vrij zijn en de firewall ze toelaat.
@@ -78,3 +82,8 @@ services:
       LOW_BATTERY_THRESHOLD: ${LOW_BATTERY_THRESHOLD:-20}
     volumes:
       - ./data:/data
+      # "Update now" button in the dashboard: lets the server pull its new
+      # image and restart itself. This gives the container control over Docker
+      # on this machine. If that is not what you want, put a # in front of the
+      # line below and update from the terminal instead.
+      - /var/run/docker.sock:/var/run/docker.sock
