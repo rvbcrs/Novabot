@@ -5653,6 +5653,15 @@ def handle_dock_measurement_move(params, respond):
         raise ValueError("invalid recovery mode")
     if action not in ("reverse", "dock") or not isinstance(from_dock, bool):
         raise ValueError("invalid dock measurement movement")
+    # /load_utm_origin_info leaves the localization at "origin confirmed, but
+    # not aligned" (status 190, no odometry, no map pose) until the mower has
+    # driven. The server allows exactly one move in that state: the timed
+    # body-axis departure from the dock, which needs no pose and aligns it, as
+    # the stock departure does (LFIN2231000563, 2026-12-31: the check drive
+    # after an origin write was refused on status 190 and could never start).
+    unaligned = params.get("unaligned", False)
+    if not isinstance(unaligned, bool) or (unaligned and not (action == "reverse" and from_dock)):
+        raise ValueError("invalid unaligned departure")
     if (isinstance(distance, bool) or not isinstance(distance, (int, float)) or not math.isfinite(distance) or
             (action == "reverse" and not (.15 <= distance <= 1.2)) or (action == "dock" and (distance != 0 or from_dock))):
         raise ValueError("invalid dock measurement distance")
@@ -5715,6 +5724,7 @@ def handle_dock_measurement_move(params, respond):
     approach_start = None
     last_marker_forward = float("inf")
     lamp_on = False
+    pose_free = False
     result_future = None
     native_code = None
     native_finished_at = None
@@ -5744,7 +5754,7 @@ def handle_dock_measurement_move(params, respond):
         return (float(raw["position"]["x"]), float(raw["position"]["y"]), _marker_yaw(q))
 
     def guard(docking=False):
-        nonlocal contact_at, charge_stop_since
+        nonlocal contact_at, charge_stop_since, pose_free
         _dock_motion_lease(state)
         if "/cloud_move_cmd" in latest:
             raise ValueError("manual control interrupted the measurement")
@@ -5779,6 +5789,11 @@ def handle_dock_measurement_move(params, respond):
         if not math.isfinite(age) or not 0 <= age <= 3:
             raise ValueError("RTK corrections stale during motion (age %.1f s)" % age)
         status = int(read("/robot_combination_localization/combination_status", COMBINATION_STATUS_MAX_AGE)["status"])
+        # A departure that starts unaligned stays pose-free to its end: the
+        # first aligned status can arrive before the first pose (2 Hz).
+        if unaligned and (pose_free or status != 200):
+            pose_free = True
+            return robot, None, None
         if status != 200:
             raise ValueError("localization status not 200 during motion (status %d)" % status)
         odom = read("/robot_combination_localization/odom", .5)
@@ -5871,7 +5886,8 @@ def handle_dock_measurement_move(params, respond):
                 robot, odom, start = guard()
                 if approach_start is None:
                     approach_start = start
-                if not stationary(odom) or cmd.get_subscription_count() == 0:
+                # Pose-free: the charging contact required below is the standstill proof.
+                if (not pose_free and not stationary(odom)) or cmd.get_subscription_count() == 0:
                     raise ValueError("mower not stationary or chassis not connected")
                 break
             except ValueError:
@@ -5968,6 +5984,7 @@ def handle_dock_measurement_move(params, respond):
         # the native result alone.
         deadline = time.monotonic() + (75 if action == "dock" else _DOCK_STOP_CONFIRM_S)
         stopped_at = None
+        stop_sent_at = time.monotonic()
         while time.monotonic() < deadline:
             spin()
             robot, odom, current = guard(docking=action == "dock")
@@ -5993,7 +6010,9 @@ def handle_dock_measurement_move(params, respond):
                 last_marker_forward = _dock_marker_forward(marker)
             contact = int(robot["merged_work_status"]) == 4
             reached = (action == "reverse" and not contact) or (action == "dock" and contact)
-            if reached and stationary(odom):
+            # Pose-free there is nothing to observe: hold the zero command well
+            # past the chassis ramp-down (0.6 s) instead.
+            if reached and (stationary(odom) if odom is not None else time.monotonic() - stop_sent_at >= 1.5):
                 stopped_at = stopped_at or time.monotonic()
                 if time.monotonic() - stopped_at >= 1:
                     completed = True
@@ -6037,9 +6056,10 @@ def handle_dock_measurement_move(params, respond):
                 executor.shutdown()
                 context.shutdown()
     response = {"result": 0, "protocol": _DOCK_MOTION_PROTOCOL, "frame_fingerprint": signature, "docked": action == "dock"}
-    if action == "reverse":
+    if action == "reverse" and start is not None:
         # The pose the mower left from, in its current frame: the server hands it
         # back as charge_pose so the return never depends on saved map files.
+        # An unaligned departure has none.
         response["start_pose"] = {"x": start[0], "y": start[1], "yaw": start[2]}
     else:
         response["native_code"] = native_code

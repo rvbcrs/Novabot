@@ -389,6 +389,37 @@ it('persists the post-write trip across cancellation and restart, without a dupl
   expect((await status()).phase).toBe('done'); expect(requestCount).toBe(1);
   expect(isFrameUnvalidated(SN)).toBe(false);
 });
+it('after an origin write the unaligned mower still gets its check drive, also after a restart', async () => {
+  // /load_utm_origin_info leaves the localization NOT_INITIALIZED until the mower
+  // has driven (LFIN2231000563, 2026-12-31): no pose, and every restart got a 409.
+  vi.useFakeTimers(); feed();
+  const unaligned = { localization_state: 'NOT_INITIALIZED' };
+  const publish = vi.mocked(publishToExtended).getMockImplementation()!;
+  vi.mocked(publishToExtended).mockImplementation((sn, message) => { publish(sn, message); if ('reanchor_pos' in message) feed(unaligned); });
+  const move = vi.mocked(guardedDockMove).getMockImplementation()!;
+  let interrupted = false;
+  vi.mocked(guardedDockMove).mockImplementation(async (sn, operation, input, check, setMotion, beforeMove) => {
+    if (!requestCount) return move(sn, operation, input, check, setMotion, beforeMove);
+    check(); beforeMove?.();
+    if (input.action === 'reverse') {
+      expect(input.unaligned).toBe(true);
+      if (!interrupted) { interrupted = true; throw new Error('operator interrupted post-write departure'); }
+      // The departure aligned the localization; a pose-free departure reports no start pose.
+      feed({ battery_state: 'NORMAL', recharge_status: 0, map_position_y: anchor.y - 1 });
+      return {};
+    }
+    // By construction the written origin puts the docked mower on its saved dock.
+    expect(input.chargePose).toEqual({ x: anchor.x, y: anchor.y, yaw: DOCK_YAW });
+    feed();
+    return {};
+  });
+  await start(); await tick(9000);
+  expect(interrupted).toBe(true); expect((await status()).phase).toBe('error'); expect(requestCount).toBe(1);
+  feed(unaligned);
+  expect((await start()).status).toBe(200); await tick(9000);
+  expect((await status()).phase).toBe('done'); expect(requestCount).toBe(1);
+  expect(isFrameUnvalidated(SN)).toBe(false);
+});
 it('an expired operator lease during measurement cannot write or unlock', async () => {
   vi.useFakeTimers(); feed(); await start(); await tick(7000, false);
   expect((await status()).phase).toBe('error'); expect(requestCount).toBe(0);

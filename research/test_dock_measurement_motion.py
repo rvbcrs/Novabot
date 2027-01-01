@@ -69,7 +69,7 @@ class MotionTest(unittest.TestCase):
             with self.subTest(pose=pose):
                 self.assertTrue(c._dock_start_window(dock, pose))
 
-    def run_motion(self, action='reverse', failure=None, from_dock=None, recovery=False, start=None, charge_pose='auto', distance=None):
+    def run_motion(self, action='reverse', failure=None, from_dock=None, recovery=False, start=None, charge_pose='auto', distance=None, unaligned=None):
         if from_dock is None: from_dock = action == 'reverse'
         if start is None: start = (0. if from_dock else -.5 if action == 'reverse' else -1.1, 0., 0.)
         if charge_pose == 'auto': charge_pose = {'x': 0., 'y': 0., 'yaw': 0.} if action == 'dock' else None
@@ -173,6 +173,9 @@ class MotionTest(unittest.TestCase):
                     contact = False
                 if failure == 'native-fail-early' and sim.homing and sim.x < -.6:
                     sim.homing = False; speed = 0; sim.native_done = True; sim.native_code = 3
+                # After /load_utm_origin_info: status 190 until the mower has driven
+                # (LFIN2231000563, 2026-12-31). 'never-aligns' stays there.
+                unaligned_now = failure == 'never-aligns' or (failure == 'unaligned' and sim.x > -.5)
                 stamp_ns = round((1000 + sim.now - .001) * 1e9)
                 h = {'stamp': {'sec': stamp_ns // 10**9, 'nanosec': stamp_ns % 10**9}}
                 p = {'position': {'x': sim.x, 'y': sim.y, 'z': 0.}, 'orientation': {'x': 0., 'y': 0., 'z': math.sin(sim.yaw / 2), 'w': math.cos(sim.yaw / 2)}}
@@ -193,7 +196,7 @@ class MotionTest(unittest.TestCase):
                     '/bestpos_parsed_data': {'qual': 5 if failure == 'float' else 1 if (failure == 'rtk' and sim.now > 103) or (failure == 'rtk-during-goal' and sim.now > sim.service_fault_at) else 4,
                                              'diff_age': 4. if failure == 'rtk-age' and sim.now > 103 else 1.},
                     '/chassis_incident': chassis,
-                    '/robot_combination_localization/combination_status': {'status': 100 if failure == 'localization' and sim.now > 103 else 200},
+                    '/robot_combination_localization/combination_status': {'status': 100 if failure == 'localization' and sim.now > 103 else 190 if unaligned_now else 200},
                 }
                 # One late robot_status (2 s, still inside 2.5 s) and one that stays away.
                 if (failure == 'late-status' and 102 <= sim.now < 104) or (failure == 'lost-status' and 102 <= sim.now < 105.2):
@@ -215,6 +218,9 @@ class MotionTest(unittest.TestCase):
                     values.pop('/robot_decision/map_position')
                 else:
                     sim.next_map = sim.now + .5
+                # LOC_ORIGIN_INITIAL publishes neither odometry nor a map pose.
+                if unaligned_now:
+                    values.pop('/robot_combination_localization/odom', None); values.pop('/robot_decision/map_position', None)
                 for topic, cb in list(subscriptions.items()):
                     if topic in values: cb(values[topic])
         modules = {}
@@ -233,6 +239,7 @@ class MotionTest(unittest.TestCase):
         results = []
         params = {'motion_id': ID, 'action': action, 'distance_m': distance, 'from_dock': from_dock, 'recovery': recovery, 'frame_fingerprint': 'frame'}
         if charge_pose is not None: params['charge_pose'] = charge_pose
+        if unaligned is not None: params['unaligned'] = unaligned
         with tempfile.TemporaryDirectory() as directory:
             os.mkdir(directory + '/csv_file')
             with open(directory + '/csv_file/map_info.json', 'w') as f: json.dump({'charging_pose': {'x': 0, 'y': 0, 'orientation': 0}}, f)
@@ -277,6 +284,33 @@ class MotionTest(unittest.TestCase):
         self.assertEqual(results[0]['result'], 0)
         self.assertAlmostEqual(sim.x, -1., delta=.02)
         self.assertTrue(all(v in (0., -.08) for v in sim.published))
+
+    def test_departure_after_an_origin_load_drives_without_a_pose(self):
+        # The origin load leaves "origin confirmed, but not aligned" (status 190)
+        # until the mower drives; only this departure can align it.
+        for failure in ('unaligned', 'never-aligns'):
+            with self.subTest(failure=failure):
+                sim, results = self.run_motion(failure=failure, unaligned=True)
+                self.assertEqual(results[0]['result'], 0)
+                self.assertAlmostEqual(sim.x, -1., delta=.02)
+                self.assertTrue(all(v in (0., -.08) for v in sim.published))
+                self.assertNotIn('start_pose', results[0])
+        # An aligned mower still reports the pose it left from.
+        sim, results = self.run_motion(unaligned=True)
+        self.assertIn('start_pose', results[0])
+        # Without the server's explicit permission nothing moves.
+        sim, results = self.run_motion(failure='unaligned')
+        self.assertFalse(results)
+        self.assertIn('status 190', sim.error)
+        self.assertFalse(any(v < 0 for v in sim.published))
+
+    def test_unaligned_is_only_valid_for_the_departure_from_the_dock(self):
+        base = {'motion_id': ID, 'recovery': False, 'frame_fingerprint': 'frame'}
+        for params in ({'action': 'reverse', 'distance_m': .2, 'from_dock': False, 'unaligned': True},
+                       {'action': 'dock', 'distance_m': 0, 'from_dock': False, 'charge_pose': {'x': 0, 'y': 0, 'yaw': 0}, 'unaligned': True},
+                       {'action': 'reverse', 'distance_m': 1., 'from_dock': True, 'unaligned': 1}):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                c.handle_dock_measurement_move(dict(base, **params), lambda *a: None)
 
     def test_first_departure_accepts_float_but_later_motion_does_not(self):
         sim, results = self.run_motion(failure='float')

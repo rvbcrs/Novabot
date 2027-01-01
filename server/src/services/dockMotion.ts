@@ -94,7 +94,9 @@ export function returnChargePose(departure: DockPose, savedOrientation: number |
 
 /** Shared by source measurement, own-dock reanchoring and camera return. Native watchdog owns the actual stop. */
 export async function guardedDockMove(sn: string, operation: MowerMapOperation,
-  input: { action: 'reverse' | 'dock'; distance: number; fromDock: boolean; signature: string; chargePose?: DockPose },
+  input: { action: 'reverse' | 'dock'; distance: number; fromDock: boolean; signature: string; chargePose?: DockPose;
+    /** Departure right after an origin load: the localization is not aligned until the mower has driven, so the mower may leave without a pose. */
+    unaligned?: boolean },
   check: () => void, setMotion: (id?: string) => void = () => {},
   beforeMove: () => void = () => {},
 ): Promise<{ startPose?: DockPose }> {
@@ -120,17 +122,17 @@ export async function guardedDockMove(sn: string, operation: MowerMapOperation,
     // answer" and lost the mower's own reason.
     const result = await operation.command('dock_measurement_move', { action: input.action, distance_m: input.distance,
       from_dock: input.fromDock, recovery: operation.reanchor === true, motion_id: id, frame_fingerprint: input.signature,
-      ...(input.chargePose ? { charge_pose: input.chargePose } : {}) }, input.action === 'dock' ? 135_000 : 60_000);
+      ...(input.chargePose ? { charge_pose: input.chargePose } : {}), ...(input.unaligned ? { unaligned: true } : {}) }, input.action === 'dock' ? 135_000 : 60_000);
     if (result?.result !== 0 || result.protocol !== armed.protocol || result.frame_fingerprint !== input.signature ||
         (input.action === 'dock' && result.docked !== true)) {
       const raw = typeof result?.error === 'string' ? result.error : 'stop not confirmed';
       console.warn(`[DOCK-MOTION] ${sn}: ${input.action} stopped on the mower: ${raw}`);
       throw new DockMotionError(readableDockMotionError(raw, input.action), raw);
     }
-    if (input.fromDock && !isPose(result.start_pose)) throw new DockMotionError(M`Deze controle heeft nieuwere maaierfirmware nodig. Werk de firmware van de maaier bij en probeer het opnieuw.`, 'no start_pose');
+    if (input.fromDock && !input.unaligned && !isPose(result.start_pose)) throw new DockMotionError(M`Deze controle heeft nieuwere maaierfirmware nodig. Werk de firmware van de maaier bij en probeer het opnieuw.`, 'no start_pose');
     if (stopped) throw stopped;
     check();
-    return input.fromDock ? { startPose: result.start_pose as DockPose } : {};
+    return input.fromDock && isPose(result.start_pose) ? { startPose: result.start_pose as DockPose } : {};
   } finally { clearInterval(timer); control('stop'); setMotion(); }
 }
 

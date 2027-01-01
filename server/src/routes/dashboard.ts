@@ -3352,12 +3352,15 @@ async function runAutoReanchor(sn: string, cycle: ReanchorCycle): Promise<void> 
       let movementStarted = false;
       const roundTrip = async (snapshot: Record<string, unknown>, afterWrite: boolean) => {
         const departure = freshPositionState(sn);
-        if (!departure.docked || !departure.running || !departure.pose) throw new ReanchorError(M`Begin stilstaand op het eigen dock met vers laadcontact en lokalisatie.`);
+        // Loading a written origin leaves the localization unaligned (no pose)
+        // until the mower has driven: only this departure can align it again.
+        if (!departure.docked || (!afterWrite && (!departure.running || !departure.pose))) throw new ReanchorError(M`Begin stilstaand op het eigen dock met vers laadcontact en lokalisatie.`);
         const signature = frameSnapshotSignature(snapshot);
         // 1.15 m puts the mower mid-window where auto_recharge_server starts its
         // visual approach directly (the mower checks 0.95..1.40 m from the departure pose).
         const move = (action: 'reverse' | 'dock', chargePose?: DockPose) => guardedDockMove(sn, operation,
-          { action, distance: action === 'reverse' ? 1.15 : 0, fromDock: action === 'reverse', signature, ...(chargePose ? { chargePose } : {}) }, check,
+          { action, distance: action === 'reverse' ? 1.15 : 0, fromDock: action === 'reverse', signature, ...(chargePose ? { chargePose } : {}),
+            ...(afterWrite && action === 'reverse' ? { unaligned: true } : {}) }, check,
           id => { cycle.motionId = id; }, () => {
             if (movementStarted) return;
             // The native arm has confirmed v3 and all preflight checks passed.
@@ -3370,7 +3373,10 @@ async function runAutoReanchor(sn: string, cycle: ReanchorCycle): Promise<void> 
           });
         setReanchor(sn, cycle, 'relock', M`De maaier rijdt begrensd achteruit om de richting te initialiseren. Blijf bij de maaier.`);
         const left = await move('reverse');
-        const dockPose = returnChargePose(left.startPose!, savedDock.orientation);
+        // A pose-free departure reports no start pose. The written origin puts
+        // the docked mower on its saved dock by construction, so that is where
+        // it left from; the mower still checks its start window against it.
+        const dockPose = returnChargePose(left.startPose ?? { x: savedDock.x, y: savedDock.y, yaw: savedDock.orientation }, savedDock.orientation);
         rememberDockedPose(sn, dockPose, cycle.revision);
         const outside = await settleDockMotion(sn, false, check);
         if (afterWrite && Math.hypot(outside.x - anchor.x, outside.y - anchor.y) < .4) throw new ReanchorError(M`Na de oorsprongwijziging is geen verse gelokaliseerde positie minstens 40 cm van het dock gemeten.`);
@@ -3478,7 +3484,9 @@ dashboardRouter.post('/reanchor/:sn', (req: Request, res: Response) => {
   // The cycle's first step needs a stable docked pose with the localization
   // RUNNING. A mower that has not localized yet (normal right after a boot on
   // the dock) is refused here, before anything is invalidated.
-  if (!state.running || !stablePosition(sn, { docked: true })) {
+  // Except with an origin write awaiting its check drive: the load itself left
+  // the localization unaligned, and the cycle's own departure aligns it.
+  if (!getPendingReanchor(sn) && (!state.running || !stablePosition(sn, { docked: true }))) {
     res.status(409).json({ ok: false, error: T`Herankeren vereist een gelokaliseerde maaier (RUNNING) met acht verse, stabiele RTK Fixed-metingen op het dock. Rij zo nodig eerst een stukje met de joystick en dock opnieuw.` }); return;
   }
   const cycle: ReanchorCycle = { id: crypto.randomUUID(), revision: getFrameRevision(sn), operatorAt: -Infinity, startedAt: performance.now(), cancelled: false, finished: false };
